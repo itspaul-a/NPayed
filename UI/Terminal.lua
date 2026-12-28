@@ -186,7 +186,7 @@ local function BuildChartsView(parent)
         end
         local cur = C.db.ui.chartKinds[idx] or (idx == 1 and "line" or "candle")
         C.db.ui.chartKinds[idx] = (cur == "line") and "candle" or "line"
-        Term.Refresh()
+        Term.Refresh(true)
     end
 
     function p:ToggleMaximize(idx)
@@ -211,7 +211,7 @@ local function BuildChartsView(parent)
                 end
             end
         end
-        Term.Refresh()
+        Term.Refresh(true)
     end
 
     function p:Page(dir, vis)
@@ -231,7 +231,7 @@ local function BuildChartsView(parent)
         if self.slots[self.focusedIdx] then
             E.SelectItem(self.slots[self.focusedIdx])
         end
-        Term.Refresh()
+        Term.Refresh(true)
     end
 
     p:FocusPane(1)
@@ -747,7 +747,7 @@ function Term.SetTab(tabKey)
     for _, b in pairs(f.rangeBtns) do b:SetShown(activeTab == "progress" or activeTab == "gold") end
     for _, b in pairs(f.metricBtns) do b:SetShown(activeTab == "best") end
 
-    Term.Refresh()
+    Term.Refresh(true)
 end
 
 function Term.Build()
@@ -1047,13 +1047,13 @@ function Term.Build()
     popBtn:SetScript("OnClick", function() P.PopOutChart(E.GetDisplayItemID(), (C.db and C.db.ui and C.db.ui.chartTF) or "15M", f) end)
     local keepBtn = T.CreateToggleButton(tabBar, "Keep", 32, 18)
     keepBtn:SetPoint("RIGHT", popBtn, "LEFT", -2, 0)
-    keepBtn:SetScript("OnClick", function() C.db.ui.restorePopouts = not C.db.ui.restorePopouts; Term.Refresh() end)
+    keepBtn:SetScript("OnClick", function() C.db.ui.restorePopouts = not C.db.ui.restorePopouts; Term.Refresh(true) end)
     local mkrBtn = T.CreateToggleButton(tabBar, "Mkrs", 32, 18)
     mkrBtn:SetPoint("RIGHT", keepBtn, "LEFT", -2, 0)
-    mkrBtn:SetScript("OnClick", function() C.db.ui.showExecMarkers = not C.db.ui.showExecMarkers; Term.Refresh() end)
+    mkrBtn:SetScript("OnClick", function() C.db.ui.showExecMarkers = not C.db.ui.showExecMarkers; Term.Refresh(true) end)
     local smaBtn = T.CreateToggleButton(tabBar, "SMA", 30, 18)
     smaBtn:SetPoint("RIGHT", mkrBtn, "LEFT", -2, 0)
-    smaBtn:SetScript("OnClick", function() C.db.ui.showSMA = not C.db.ui.showSMA; Term.Refresh() end)
+    smaBtn:SetScript("OnClick", function() C.db.ui.showSMA = not C.db.ui.showSMA; Term.Refresh(true) end)
     local tfBtn = T.CreateButton(tabBar, "15M", 30, 18, "default")
     tfBtn:SetPoint("RIGHT", smaBtn, "LEFT", -2, 0)
     tfBtn:SetScript("OnClick", function()
@@ -1062,7 +1062,7 @@ function Term.Build()
         local idx = 1
         for i, tf in ipairs(CHARTS_TFS) do if tf == cur then idx = i; break end end
         C.db.ui.chartTF = CHARTS_TFS[(idx % #CHARTS_TFS) + 1]
-        Term.Refresh()
+        Term.Refresh(true)
     end)
     local nextPg = T.CreateButton(tabBar, ">", 18, 18, "default")
     nextPg:SetPoint("RIGHT", tfBtn, "LEFT", -3, 0)
@@ -1732,7 +1732,7 @@ function Term.RefreshGold()
     p.eStart:SetText(n > 0 and slice[1].label or ""); p.eEnd:SetText(n > 0 and slice[n].label or "")
 end
 
-function Term.Refresh()
+function Term.Refresh(forceCharts)
     local f = mainFrame
     if not f or not f:IsShown() or not C.db then return end
     local now = U.Now()
@@ -1905,6 +1905,28 @@ function Term.Refresh()
             if type(saved) == "table" then
                 for i = 1, 4 do cv.slots[i] = saved[i] end
             end
+            forceCharts = true
+        end
+
+        -- Pause heavy 4-chart redraws during active 2-tap snipe states for instant clicks/keybinds
+        local snipeActive = (
+            E.state == E.STATE_HIT_READY
+            or E.state == E.STATE_GETTING_PRICE
+            or E.state == E.STATE_CONFIRM_READY
+            or E.state == E.STATE_BUYING
+        )
+        if snipeActive and not forceCharts then
+            return
+        end
+
+        -- Also skip redundant background chart redraws within 0.75s when nothing relevant changed
+        if not forceCharts
+            and type(cv._lastRenderAt) == "number" and (now - cv._lastRenderAt) < 0.75
+            and cv._lastRenderTF == tf
+            and cv._lastRenderSel == selID
+            and cv._lastVisCount == #vis
+        then
+            return
         end
 
         local inVis = {}
@@ -1951,6 +1973,11 @@ function Term.Refresh()
             end
         end
         if changed then cv:SaveSlots() end
+
+        cv._lastRenderAt = now
+        cv._lastRenderTF = tf
+        cv._lastRenderSel = selID
+        cv._lastVisCount = #vis
 
         local kinds = (C.db.ui and type(C.db.ui.chartKinds) == "table") and C.db.ui.chartKinds or { "line", "candle", "candle", "candle" }
         for i = 1, 4 do
