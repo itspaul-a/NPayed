@@ -557,6 +557,56 @@ function E.OnThrottleUpdate()
     end
 end
 
+function E.SnapshotSuggestDefaults()
+    if not C.db then return 0 end
+    if type(C.db.suggestSnapshot) == "table" and next(C.db.suggestSnapshot) ~= nil then
+        return 0
+    end
+    local snap = {}
+    local count = 0
+    for _, entry in ipairs(C.db.watchlist or {}) do
+        if entry.itemID then
+            snap[entry.itemID] = tonumber(entry.maxPct) or C.db.defaults.maxPct or 75
+            count = count + 1
+        end
+    end
+    C.db.suggestSnapshot = snap
+    return count
+end
+
+function E.RestoreSuggestDefaults()
+    if not C.db then return 0 end
+    local snap = (type(C.db.suggestSnapshot) == "table") and C.db.suggestSnapshot or nil
+    local sweepMap = {}
+    if type(SweepDB) == "table" and type(SweepDB.watchlist) == "table" then
+        for _, se in ipairs(SweepDB.watchlist) do
+            if se.itemID and se.maxPct then
+                sweepMap[se.itemID] = tonumber(se.maxPct)
+            end
+        end
+    end
+    local defPct = tonumber(C.db.defaults and C.db.defaults.maxPct) or 75
+    local restored = 0
+    for _, entry in ipairs(C.db.watchlist or {}) do
+        if not (entry.maxPriceOverride and entry.maxPriceOverride > 0) then
+            local target = (snap and snap[entry.itemID]) or sweepMap[entry.itemID] or defPct
+            local cur = math.floor((tonumber(entry.maxPct) or defPct) + 0.5)
+            local tgt = math.floor((tonumber(target) or defPct) + 0.5)
+            if cur ~= tgt then
+                entry.maxPct = tgt
+                restored = restored + 1
+                E.AddFeed("TUNE", string.format("%s restored %d%% -> %d%% (default)",
+                    entry.name or ("#" .. tostring(entry.itemID)), cur, tgt))
+            end
+        end
+    end
+    C.db.suggestSnapshot = nil
+    if restored > 0 then
+        U.Print(string.format("SUGGEST off — restored default maxPct on %d item%s.", restored, restored == 1 and "" or "s"))
+    end
+    return restored
+end
+
 function E.ApplySuggestionToItem(entry, st, force)
     if not entry or not entry.enabled then return false end
     -- Never overwrite an explicit Fixed Max price override
@@ -571,6 +621,12 @@ function E.ApplySuggestionToItem(entry, st, force)
     local curPct = math.floor((tonumber(entry.maxPct) or C.db.defaults.maxPct or 75) + 0.5)
     st.lastAutoTuneAt = now
     if sug.suggestedPct ~= curPct then
+        if C.db.modes.suggest then
+            if type(C.db.suggestSnapshot) ~= "table" then C.db.suggestSnapshot = {} end
+            if C.db.suggestSnapshot[entry.itemID] == nil then
+                C.db.suggestSnapshot[entry.itemID] = curPct
+            end
+        end
         entry.maxPct = sug.suggestedPct
         -- Reset tuning window so the next nudge requires fresh scans/outcomes
         st.tuneChecks = 0
@@ -600,17 +656,22 @@ end
 function E.SetMode(modeKey, value)
     if not C.db then return end
     value = value and true or false
+    local wasSuggest = C.db.modes.suggest == true
     C.db.modes[modeKey] = value
     if modeKey == "suggest" then
         if value then
-            -- Suggest mode also turns on auto-scan and runs an immediate tune pass
+            -- Save baseline maxPct values before auto-tuning so unchecking restores them
+            E.SnapshotSuggestDefaults()
             C.db.modes.autoScan = true
             local n = E.RunSuggestPass(true)
             E.statusText = n > 0
                 and string.format("SUGGEST ON — auto-scanning & tuned %d item%s.", n, n == 1 and "" or "s")
                 or "SUGGEST ON — auto-scanning & tuning maxPct."
         else
-            E.statusText = "SUGGEST paused."
+            local n = E.RestoreSuggestDefaults()
+            E.statusText = n > 0
+                and string.format("SUGGEST off — restored %d default%s.", n, n == 1 and "" or "s")
+                or "SUGGEST off — using default settings."
         end
     elseif modeKey == "lockOn" and not value then
         E.lockItemID = nil
@@ -621,6 +682,9 @@ function E.SetMode(modeKey, value)
         E.statusText = "Auto-scanning watchlist..."
     elseif modeKey == "autoScan" and not value then
         C.db.modes.suggest = false
+        if wasSuggest then
+            E.RestoreSuggestDefaults()
+        end
         if E.state == E.STATE_IDLE then
             E.statusText = "AUTO-SCAN paused."
         end

@@ -158,6 +158,8 @@ function C.ImportFromSweepDB(silent)
     C.db.sellStatsBackfilled = true
     C.db.buyStatsBackfilled = true
     C.db.sweepMigrated = true
+    C.db.modes.suggest = false
+    C.db.suggestSnapshot = nil
 
     local wlN = #(C.db.watchlist or {})
     local lgN = #(C.db.ledger or {})
