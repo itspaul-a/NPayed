@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: |cffe0232bNP|r|cffe8ecf4ayed|r |cff8a94a8trading terminal|r
+## Notes: Day-trader style commodity Auction House terminal for WoW Forever.
+## Author: NPayed
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Misc_Coin_02
+## OptionalDeps: Auctionator, TradeSkillMaster
+## SavedVariables: NPayedDB
+## SavedVariablesPerCharacter: NPayedCharDB
+
+Core\Util.lua
+Core\Config.lua
+Core\Engine.lua
+UI\Theme.lua
+UI\Charts.lua
+UI\Popups.lua
+UI\Terminal.lua
+Main.lua

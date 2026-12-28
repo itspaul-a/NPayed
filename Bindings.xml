@@ -1,0 +1,14 @@
+<Bindings>
+	<Binding name="NPAYED_ACTION" category="NPayed" description="Buy Order / confirm current NPayed deal">
+		NPayed_ActionClick()
+	</Binding>
+	<Binding name="NPAYED_RELEASE" category="NPayed" description="Release current NPayed lock / cancel pending order">
+		NPayed_ReleaseClick()
+	</Binding>
+	<Binding name="NPAYED_TOGGLE" category="NPayed" description="Show or hide the NPayed trading terminal">
+		NPayed_ToggleTerminal()
+	</Binding>
+	<Binding name="NPAYED_MAIL" category="NPayed" description="Enable mailbox tracking &amp; soft-interact">
+		NPayed_MailClick()
+	</Binding>
+</Bindings>
