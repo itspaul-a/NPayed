@@ -1084,8 +1084,7 @@ function E.OnCommodityPriceUpdated(unitPrice, totalPrice)
         st.lastStatus = "LOST"
         st.lastStatusAt = now
         MarkLastBarCap(st, "lost")
-        E.AddFeed("GONE", string.format("%s gone before the price came back (%s)",
-            p.name, U.FormatMoneyShort(effectiveUnit > 0 and effectiveUnit or (entry and st.lastLow or 0))))
+        E.AddFeed("GONE", string.format("%s — %s", p.name, reason))
         if C.db.modes.lockOn and E.lockItemID == p.itemID then
             E.lockAttempts = E.lockAttempts + 1
             if E.lockAttempts >= (C.db.defaults.lockMaxAttempts or 8) then
@@ -1203,7 +1202,7 @@ function E.OnCommodityPurchaseSucceeded()
     FireUpdate()
 end
 
-function E.OnCommodityPurchaseFailed()
+function E.OnCommodityPurchaseFailed(errMsg)
     if not E.pending then
         if E.state == E.STATE_BUYING then
             SetState(E.STATE_IDLE, "Purchase failed.")
@@ -1214,6 +1213,7 @@ function E.OnCommodityPurchaseFailed()
     local now = U.Now()
     local p = E.pending
     local st = E.GetItemState(p.itemID)
+    local suffix = (type(errMsg) == "string" and errMsg ~= "") and (" (" .. errMsg .. ")") or ""
     E.session.losts = E.session.losts + 1
     st.lostCount = (st.lostCount or 0) + 1
     st.tuneLosts = (st.tuneLosts or 0) + 1
@@ -1221,7 +1221,7 @@ function E.OnCommodityPurchaseFailed()
     st.lastStatus = "LOST"
     st.lastStatusAt = now
     MarkLastBarCap(st, "lost")
-    E.AddFeed("LOST", string.format("%s beaten to %d", p.name, p.qty))
+    E.AddFeed("LOST", string.format("%s beaten to %d%s", p.name, p.qty, suffix))
     if C.db.modes.lockOn and E.lockItemID == p.itemID then
         E.lockAttempts = E.lockAttempts + 1
         if E.lockAttempts >= (C.db.defaults.lockMaxAttempts or 8) then
@@ -1231,7 +1231,7 @@ function E.OnCommodityPurchaseFailed()
     end
     E.buyStartedAt = nil
     E.pending = nil
-    SetState(E.STATE_IDLE, string.format("Beaten to %d x %s.", p.qty, p.name))
+    SetState(E.STATE_IDLE, string.format("Beaten to %d x %s%s.", p.qty, p.name, suffix))
     FireUpdate()
 end
 
@@ -1647,19 +1647,38 @@ function E.OnAuctionCreated()
 end
 
 function E.OnAuctionHouseError(errMsg)
-    if E.pendingPost then
+    if type(errMsg) == "string" and errMsg ~= "" then
+        if E.pendingPost then
+            local name = E.pendingPost.name or "item"
+            E.pendingPost = nil
+            E.bagsDirty = true
+            E.statusText = "Post failed for " .. name .. ": " .. errMsg
+            U.Print(U.Colors.lost .. "Post failed for " .. name .. ": " .. errMsg .. "|r")
+            FireUpdate()
+            return
+        end
+        if E.pending or E.state == E.STATE_GETTING_PRICE or E.state == E.STATE_BUYING then
+            local name = (E.pending and E.pending.name) or "order"
+            E.AddFeed("LOST", string.format("%s error: %s", name, errMsg))
+            E.statusText = "Buy error (" .. name .. "): " .. errMsg
+            U.Print(U.Colors.lost .. "Buy error (" .. name .. "): " .. errMsg .. "|r")
+            FireUpdate()
+            return
+        end
+    elseif E.pendingPost then
         local name = E.pendingPost.name or "item"
         E.pendingPost = nil
         E.bagsDirty = true
-        local suffix = (type(errMsg) == "string" and errMsg ~= "") and (": " .. errMsg) or "."
-        E.statusText = "Post failed for " .. name .. suffix
-        U.Print(U.Colors.lost .. "Post failed for " .. name .. suffix .. "|r")
+        E.statusText = "Post failed for " .. name .. "."
+        U.Print(U.Colors.lost .. "Post failed for " .. name .. ".|r")
         FireUpdate()
     end
 end
 
 function E.OnUIErrorMessage(_, errMsg)
-    if not E.pendingPost then return end
+    if not E.pendingPost and not E.pending and E.state ~= E.STATE_GETTING_PRICE and E.state ~= E.STATE_BUYING then
+        return
+    end
     if type(issecretvalue) == "function" and issecretvalue(errMsg) then
         errMsg = nil
     end

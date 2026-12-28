@@ -108,7 +108,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         E.OnCommodityPurchaseSucceeded()
 
     elseif event == "COMMODITY_PURCHASE_FAILED" then
-        E.OnCommodityPurchaseFailed()
+        E.OnCommodityPurchaseFailed(arg1)
 
     elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
         E.OnAuctionCreated()
