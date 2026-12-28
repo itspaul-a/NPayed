@@ -109,6 +109,66 @@ local function DeepCopyDefaults(src, dst)
     end
 end
 
+local function DeepCopyValue(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, val in pairs(v) do
+        out[k] = DeepCopyValue(val)
+    end
+    return out
+end
+
+-- Lossless one-way copy of all trading data from SweepDB into NPayedDB (never modifies SweepDB)
+function C.ImportFromSweepDB(silent)
+    if type(SweepDB) ~= "table" or not C.db then
+        if not silent then
+            U.Print(U.Colors.near .. "SweepDB not loaded. Enable Sweep and /reload to sync its data." .. U.Colors.endc)
+        end
+        return false
+    end
+
+    local keys = {
+        "watchlist", "ledger", "hourlyStats", "dailyStats",
+        "goldChars", "dailyGold", "priceCandles",
+        "sellStats", "buyStats", "knownItems",
+    }
+    for _, k in ipairs(keys) do
+        if type(SweepDB[k]) == "table" then
+            C.db[k] = DeepCopyValue(SweepDB[k])
+        end
+    end
+    if type(SweepDB.goldBaseline) == "number" then
+        C.db.goldBaseline = SweepDB.goldBaseline
+    end
+    if type(SweepDB.defaults) == "table" then
+        for k, v in pairs(SweepDB.defaults) do
+            C.db.defaults[k] = DeepCopyValue(v)
+        end
+    end
+    if SweepDB.selectedItemID then
+        C.db.selectedItemID = SweepDB.selectedItemID
+    end
+    -- Preserve NPayed UI geometry/theme; reset chartSlots so 2x2 populates with Sweep's tickers
+    if type(C.db.ui) == "table" then
+        C.db.ui.chartSlots = {}
+    end
+
+    C.db.seeded = true
+    C.db.statsBackfilled = true
+    C.db.sellStatsBackfilled = true
+    C.db.buyStatsBackfilled = true
+    C.db.sweepMigrated = true
+
+    local wlN = #(C.db.watchlist or {})
+    local lgN = #(C.db.ledger or {})
+    local pcN = 0
+    for _ in pairs(C.db.priceCandles or {}) do pcN = pcN + 1 end
+    local kiN = 0
+    for _ in pairs(C.db.knownItems or {}) do kiN = kiN + 1 end
+    U.Print(string.format("Synced from Sweep: %d tickers, %d trades, %d price histories, %d known items.", wlN, lgN, pcN, kiN))
+    return true, wlN, lgN, pcN, kiN
+end
+
 function C.Init()
     if type(NPayedDB) ~= "table" then
         NPayedDB = {}
@@ -119,6 +179,11 @@ function C.Init()
     DeepCopyDefaults(DEFAULT_DB, NPayedDB)
     C.db = NPayedDB
     C.char = NPayedCharDB
+
+    -- Auto-migrate once from SweepDB when Sweep is enabled and NPayed hasn't synced yet
+    if not C.db.sweepMigrated and type(SweepDB) == "table" then
+        C.ImportFromSweepDB(true)
+    end
 
     if #NPayedDB.watchlist == 0 and not NPayedDB.seeded then
         NPayedDB.seeded = true

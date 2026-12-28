@@ -366,6 +366,20 @@ function P.ToggleTools(anchor)
         end)
         f.syncDriftBtn = syncDriftBtn
 
+        local syncSweepBtn = T.CreateButton(f, "Sync from Sweep", 172, 22, "default")
+        syncSweepBtn:SetPoint("TOPLEFT", 16, -196)
+        syncSweepBtn:SetScript("OnClick", function()
+            if C.ImportFromSweepDB() then
+                if NPayedTerminalFrame and NPayedTerminalFrame.chartsView then
+                    NPayedTerminalFrame.chartsView.slots = {}
+                    NPayedTerminalFrame.chartsView._slotsLoaded = false
+                end
+                E.Notify()
+                P.RefreshTools()
+            end
+        end)
+        f.syncSweepBtn = syncSweepBtn
+
         local gDiv = T.CreateDivider(f, false, 1)
         gDiv:SetPoint("TOPLEFT", 14, -224)
         gDiv:SetPoint("TOPRIGHT", -14, -224)
@@ -426,6 +440,15 @@ function P.RefreshTools()
         else
             f.syncDriftBtn.label:SetText("Floors In Sync")
             f.syncDriftBtn:SetStyle({ 0.098, 0.114, 0.153, 1 }, { 0.176, 0.204, 0.267, 1 }, { 0.145, 0.169, 0.224, 1 }, { 0.62, 0.68, 0.78, 1 })
+        end
+    end
+    if f.syncSweepBtn then
+        if type(SweepDB) == "table" then
+            f.syncSweepBtn:Enable()
+            f.syncSweepBtn.label:SetText("Sync from Sweep")
+        else
+            f.syncSweepBtn:Disable()
+            f.syncSweepBtn.label:SetText("Sweep Not Loaded")
         end
     end
 

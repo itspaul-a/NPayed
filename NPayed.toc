@@ -4,7 +4,7 @@
 ## Author: NPayed
 ## Version: 1.0.0
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02
-## OptionalDeps: Auctionator, TradeSkillMaster
+## OptionalDeps: Auctionator, TradeSkillMaster, Sweep
 ## SavedVariables: NPayedDB
 ## SavedVariablesPerCharacter: NPayedCharDB
 

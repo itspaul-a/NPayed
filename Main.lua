@@ -233,6 +233,14 @@ SlashCmdList["NPAYED"] = function(msg)
         C.db.defaults.muteOtherAudio = on
         if E.ahOpen then E.SetMuteOtherAudio(on) elseif not on and E.audioMuted then E.SetMuteOtherAudio(false) end
         U.Print("Mute other audio at AH: " .. (on and (U.Colors.hit .. "ON") or (U.Colors.lost .. "OFF")) .. U.Colors.endc)
+    elseif cmd == "syncsweep" then
+        if C.ImportFromSweepDB() then
+            if NPayedTerminalFrame and NPayedTerminalFrame.chartsView then
+                NPayedTerminalFrame.chartsView.slots = {}
+                NPayedTerminalFrame.chartsView._slotsLoaded = false
+            end
+            E.Notify()
+        end
     elseif cmd == "reset" then
         E.ResetSession(); U.Print("Session stats reset.")
     elseif cmd == "autoshow" then
