@@ -1647,7 +1647,9 @@ function E.OnOwnedAuctionsUpdated()
         if info and info.itemKey and info.itemKey.itemID then
             local id = info.itemKey.itemID
             local qty = tonumber(info.quantity) or 0
-            local unit = tonumber(info.buyoutAmount) or 0
+            local totalBuyout = tonumber(info.buyoutAmount) or 0
+            -- On WoW Forever commodities, GetOwnedAuctionInfo.buyoutAmount is the TOTAL stack buyout
+            local unit = (qty > 0 and totalBuyout > 0) and math.floor(totalBuyout / qty + 0.5) or totalBuyout
             if info.status == soldStatus then
                 local recorded, gain = C.RecordRealizedSale(info.auctionID, id, qty, unit)
                 if recorded then
@@ -1666,7 +1668,7 @@ function E.OnOwnedAuctionsUpdated()
                 end
                 rec.count = rec.count + 1
                 rec.qty = rec.qty + qty
-                rec.totalVal = rec.totalVal + (unit * qty)
+                rec.totalVal = rec.totalVal + totalBuyout
                 if unit > 0 and (rec.lowestOwned == 0 or unit < rec.lowestOwned) then
                     rec.lowestOwned = unit
                 end
