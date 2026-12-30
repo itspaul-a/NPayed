@@ -939,14 +939,23 @@ function P.UpdateBuyPopup()
         or ""
 
     if st == E.STATE_HIT_READY then
-        f.pulseRim:SetBackdropBorderColor(0.96, 0.72, 0.20, 1)
-        f.barFill:SetVertexColor(0.96, 0.72, 0.20, 1)
-        f.stepHdr:SetText(U.Colors.gold .. "ORDER OPPORTUNITY  ·  TAP 1 / 2" .. U.Colors.endc)
-        f.dealText:SetText(string.format("%d x %s", p.qty or 0, (p.name or "Item"):upper()))
-        f.subText:SetText(string.format("Ask %s ea  ·  Max %s%s", U.FormatMoneyShort(p.unitPrice or 0), U.FormatMoneyShort(p.maxUnitPrice or 0), profitStr))
+        if p.isPartialRetry then
+            f.pulseRim:SetBackdropBorderColor(1.00, 0.56, 0.12, 1)
+            f.barFill:SetVertexColor(1.00, 0.56, 0.12, 1)
+            f.stepHdr:SetText(U.Colors.close .. "PRICE ROSE · RETRY SMALLER  ·  TAP 1 / 2" .. U.Colors.endc)
+            f.dealText:SetText(string.format("%d x %s", p.qty or 0, (p.name or "Item"):upper()))
+            f.subText:SetText(string.format("Reduced qty  ·  Max %s%s", U.FormatMoneyShort(p.maxUnitPrice or 0), profitStr))
+            f.actBtn.label:SetText(string.format("RETRY %d%s", p.qty or 0, keyTag)); f.actBtn:SetEnabled(true)
+        else
+            f.pulseRim:SetBackdropBorderColor(0.96, 0.72, 0.20, 1)
+            f.barFill:SetVertexColor(0.96, 0.72, 0.20, 1)
+            f.stepHdr:SetText(U.Colors.gold .. "ORDER OPPORTUNITY  ·  TAP 1 / 2" .. U.Colors.endc)
+            f.dealText:SetText(string.format("%d x %s", p.qty or 0, (p.name or "Item"):upper()))
+            f.subText:SetText(string.format("Ask %s ea  ·  Max %s%s", U.FormatMoneyShort(p.unitPrice or 0), U.FormatMoneyShort(p.maxUnitPrice or 0), profitStr))
+            f.actBtn.label:SetText("GET PRICE" .. keyTag); f.actBtn:SetEnabled(true)
+        end
         T.ApplyBox(f.gem1, { 0.30, 0.22, 0.05, 1 }, U.Colors.borderGold, T.ROW_BACKDROP); f.gem1.lbl:SetTextColor(1, 0.88, 0.42, 1)
         T.ApplyBox(f.gem2, U.Colors.panelAlt, U.Colors.border, T.ROW_BACKDROP); f.gem2.lbl:SetTextColor(0.50, 0.56, 0.66, 1)
-        f.actBtn.label:SetText("GET PRICE" .. keyTag); f.actBtn:SetEnabled(true)
         f.actBtn:SetStyle({ 0.44, 0.31, 0.07, 1 }, U.Colors.borderGold, { 0.56, 0.40, 0.095, 1 }, { 1, 0.94, 0.72, 1 })
         f.cxlBtn.label:SetText("Skip")
     elseif st == E.STATE_GETTING_PRICE then
@@ -994,6 +1003,9 @@ end
 
 function P.RefreshAll()
     P.UpdateBuyPopup()
+    if E.IsSnipeActive() then
+        return
+    end
     P.RefreshPopouts()
     P.RefreshTools()
 end

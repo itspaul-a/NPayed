@@ -44,12 +44,15 @@ local DEFAULT_DB = {
         nearPct = 5,         -- within X% above max -> NEAR
         closePct = 10,       -- within X% above max -> CLOSE
         lockMaxAttempts = 8, -- LOCKED x/N
-        scanInterval = 0.25, -- minimum seconds between scan attempts once AH ready
+        scanInterval = 0.05, -- minimum seconds between scan attempts once AH ready (paced by Blizzard throttle)
+        partialRetryMax = 2, -- max smaller-qty retry prompts on price jump (0 = cancel immediately)
         hitTimeout = 20,     -- seconds before an unclicked HIT auto-releases (0 = never)
         confirmTimeout = 20, -- seconds before an unclicked CONFIRM auto-cancels (0 = never)
         goldReserve = 0,     -- never spend below this copper balance (0 = disabled)
         sessionSpendCap = 0, -- max copper to spend per session (0 = unlimited)
         adaptiveScan = true, -- prioritize active/hot items and back off on 0-supply items
+        batchScan = true,    -- use C_AuctionHouse.SearchForItemKeys radar when >= batchMinItems enabled (auto-fallback)
+        batchMinItems = 4,   -- minimum enabled items before switching from round-robin to batch radar
         floorDriftPct = 25,  -- warn when recent market drifts >X% from manual Floor
         targetMinROI = 20,   -- desired net ROI % (after 5% AH cut) for Suggest mode
         suggestMinPct = 40,  -- lower bound for suggested maxPct
@@ -142,7 +145,11 @@ function C.ImportFromSweepDB(silent)
     end
     if type(SweepDB.defaults) == "table" then
         for k, v in pairs(SweepDB.defaults) do
-            C.db.defaults[k] = DeepCopyValue(v)
+            if k == "scanInterval" and tonumber(v) and tonumber(v) >= 0.25 then
+                -- Keep NPayed's faster throttle-paced scan floor instead of Sweep's legacy 0.25s cap
+            else
+                C.db.defaults[k] = DeepCopyValue(v)
+            end
         end
     end
     if SweepDB.selectedItemID then
@@ -185,6 +192,14 @@ function C.Init()
     -- Auto-migrate once from SweepDB when Sweep is enabled and NPayed hasn't synced yet
     if not C.db.sweepMigrated and type(SweepDB) == "table" then
         C.ImportFromSweepDB(true)
+    end
+
+    -- Upgrade legacy uneditable 0.25s scanInterval default once to throttle-paced 0.05s
+    if not C.db.fastScanMigrated then
+        C.db.fastScanMigrated = true
+        if tonumber(C.db.defaults and C.db.defaults.scanInterval) == 0.25 then
+            C.db.defaults.scanInterval = 0.05
+        end
     end
 
     if #NPayedDB.watchlist == 0 and not NPayedDB.seeded then

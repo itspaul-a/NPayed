@@ -205,6 +205,40 @@ SlashCmdList["NPAYED"] = function(msg)
         local v = tonumber(rest)
         if v and v >= 1 and v <= 200 then C.db.defaults.targetMinROI = math.floor(v + 0.5); U.Print("Target min ROI set to " .. C.db.defaults.targetMinROI .. "%")
         else U.Print("Target min ROI: " .. tostring(C.db.defaults.targetMinROI or 20) .. "%") end
+    elseif cmd == "scan" then
+        local v = tonumber(rest)
+        if v and v >= 0.02 and v <= 2.0 then
+            C.db.defaults.scanInterval = v
+            U.Print(string.format("Scan floor set to %.2fs (paced by AH throttle).", v))
+        else
+            U.Print(string.format("Scan floor: %.2fs (usage: /np scan <0.02-2.0>)", tonumber(C.db.defaults.scanInterval) or 0.05))
+        end
+    elseif cmd == "retry" then
+        local v = tonumber(rest)
+        if v and v >= 0 and v <= 5 then
+            C.db.defaults.partialRetryMax = math.floor(v + 0.5)
+            U.Print("Partial-qty price-jump retries set to " .. C.db.defaults.partialRetryMax)
+        else
+            U.Print("Partial-qty retries: " .. tostring(C.db.defaults.partialRetryMax or 2) .. " (usage: /np retry <0-5>)")
+        end
+    elseif cmd == "batch" then
+        local v = tonumber(rest)
+        if v and v >= 2 and v <= 50 then
+            C.db.defaults.batchMinItems = math.floor(v + 0.5)
+            C.db.defaults.batchScan = true
+            E.batchUnavailable = false
+            E.batchFailStreak = 0
+            U.Print("Batch scan enabled (min " .. C.db.defaults.batchMinItems .. " items).")
+        else
+            local on = not (C.db.defaults.batchScan ~= false)
+            C.db.defaults.batchScan = on
+            if on then
+                E.batchUnavailable = false
+                E.batchFailStreak = 0
+            end
+            U.Print("Batch scan (SearchForItemKeys): " .. (on and (U.Colors.hit .. "ON") or (U.Colors.lost .. "OFF")) .. U.Colors.endc
+                .. string.format(" (min %d items)", tonumber(C.db.defaults.batchMinItems) or 4))
+        end
     elseif cmd == "suggest" then
         local shown = 0
         for _, e in ipairs(C.db.watchlist or {}) do
@@ -247,6 +281,6 @@ SlashCmdList["NPAYED"] = function(msg)
         C.db.ui.autoShowWithAH = not C.db.ui.autoShowWithAH
         U.Print("Auto-show with AH: " .. (C.db.ui.autoShowWithAH and (U.Colors.hit .. "ON") or (U.Colors.lost .. "OFF")) .. U.Colors.endc)
     else
-        U.Print("Commands: /np [show|hide|add <item>|charts|post|history|progress|best|gold|tools|export|import|scale|reserve|cap|roi|suggest|group|sound|mute|release|reset|autoshow]")
+        U.Print("Commands: /np [show|hide|add <item>|charts|post|history|progress|best|gold|tools|export|import|scale|reserve|cap|roi|scan|retry|batch|suggest|group|sound|mute|release|reset|autoshow]")
     end
 end

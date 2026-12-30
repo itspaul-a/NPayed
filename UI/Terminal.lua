@@ -1789,7 +1789,7 @@ function Term.Refresh(forceCharts)
             row.sym:SetText(pinStr .. (entry.enabled and U.Colors.text or U.Colors.textMute) .. sym .. U.Colors.endc)
             row.sub:SetText(string.format("max %s · %d%%", maxP > 0 and U.FormatMoneyShort(maxP) or "-", entry.maxPct or 75))
             row.mini:SetHistory(st.history, not entry.enabled)
-            row.scanTick:SetShown(E.state == E.STATE_SCANNING and E.searchItemID == entry.itemID)
+            row.scanTick:SetShown(E.state == E.STATE_SCANNING and (E.searchItemID == entry.itemID or (E.batchScanning and E.batchItemSet and E.batchItemSet[entry.itemID])))
 
             if st.lastLow and st.lastLow > 0 then
                 row.last:SetText(U.FormatMoneyShort(st.lastLow))
@@ -1868,7 +1868,10 @@ function Term.Refresh(forceCharts)
     local btnLbl, btnEn, btnKind = E.GetButtonInfo()
     local bindKey = U.GetKeybindLabel("NPAYED_ACTION")
     local warn = (btnKind == "confirm" and E.pending and E.pending.priceIncreased) and " [!]" or ""
-    f.actionBtn.label:SetText((btnKind == "hit" or btnKind == "confirm") and (btnKind == "confirm" and ("BUY ORDER" .. warn .. (bindKey and (" [" .. bindKey .. "]") or "")) or ("GET PRICE" .. (bindKey and (" [" .. bindKey .. "]") or ""))) or btnLbl)
+    local hitLabel = (btnKind == "hit" and E.pending and E.pending.isPartialRetry)
+        and string.format("RETRY %d%s", E.pending.qty or 0, bindKey and (" [" .. bindKey .. "]") or "")
+        or ("GET PRICE" .. (bindKey and (" [" .. bindKey .. "]") or ""))
+    f.actionBtn.label:SetText((btnKind == "hit" or btnKind == "confirm") and (btnKind == "confirm" and ("BUY ORDER" .. warn .. (bindKey and (" [" .. bindKey .. "]") or "")) or hitLabel) or btnLbl)
     f.actionBtn:SetEnabled(btnEn)
     if btnKind == "confirm" then f.actionBtn:SetStyle({ 0.00, 0.52, 0.31, 1 }, U.Colors.borderGreen, { 0.00, 0.64, 0.38, 1 }, { 0.95, 1, 0.97, 1 })
     elseif btnKind == "hit" then f.actionBtn:SetStyle({ 0.44, 0.31, 0.07, 1 }, U.Colors.borderGold, { 0.56, 0.40, 0.095, 1 }, { 1, 0.94, 0.72, 1 })
@@ -1909,13 +1912,7 @@ function Term.Refresh(forceCharts)
         end
 
         -- Pause heavy 4-chart redraws during active 2-tap snipe states for instant clicks/keybinds
-        local snipeActive = (
-            E.state == E.STATE_HIT_READY
-            or E.state == E.STATE_GETTING_PRICE
-            or E.state == E.STATE_CONFIRM_READY
-            or E.state == E.STATE_BUYING
-        )
-        if snipeActive and not forceCharts then
+        if E.IsSnipeActive() and not forceCharts then
             return
         end
 

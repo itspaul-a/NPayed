@@ -40,6 +40,16 @@ E.searchStartedAt = nil
 E.priceStartedAt = nil
 E.buyStartedAt = nil
 E.searchItemID = nil
+E.batchScanning = false
+E.batchStartedAt = nil
+E.batchItemSet = nil
+E.batchChunkIndex = 0
+E.batchDrillQueue = {}
+E.batchLastDrillID = nil
+E.batchLastDrillHasOwn = false
+E.batchOwnSkip = {}
+E.batchUnavailable = false
+E.batchFailStreak = 0
 E.statusText = "Open the Auction House to start scanning."
 
 E.session = {
@@ -172,6 +182,53 @@ local function SetState(newState, statusText)
     if statusText then
         E.statusText = statusText
     end
+end
+
+function E.IsSnipeActive()
+    return E.state == E.STATE_HIT_READY
+        or E.state == E.STATE_GETTING_PRICE
+        or E.state == E.STATE_CONFIRM_READY
+        or E.state == E.STATE_BUYING
+end
+
+local function CanAutoScanNow(now)
+    if not E.ahOpen or not C.db or E.state ~= E.STATE_IDLE then return false end
+    if not (C.db.modes.autoScan or C.db.modes.suggest) or C.db.modes.post then return false end
+    if now < (E.deferAutoScanUntil or 0) then return false end
+    local interval = tonumber(C.db.defaults.scanInterval) or 0.05
+    return (now - E.lastScanSentAt) >= interval
+end
+
+local function FlushPendingBrowse()
+    if E.state ~= E.STATE_IDLE or not E.pendingBrowseQuery or not C_AuctionHouse or not C_AuctionHouse.SendBrowseQuery then
+        return false
+    end
+    if C_AuctionHouse.IsThrottledMessageSystemReady then
+        E.throttleReady = C_AuctionHouse.IsThrottledMessageSystemReady() and true or false
+    end
+    if not E.throttleReady then return false end
+    local q = E.pendingBrowseQuery
+    E.pendingBrowseQuery = nil
+    E.batchScanning = false
+    E.batchStartedAt = nil
+    E.batchItemSet = nil
+    pcall(C_AuctionHouse.SendBrowseQuery, {
+        searchString = q,
+        filters = {},
+        itemClassFilters = {},
+        sorts = {},
+    })
+    return true
+end
+
+local function ChainLockScan()
+    if not E.ahOpen or not C.db or E.state ~= E.STATE_IDLE then return false end
+    if not C.db.modes.lockOn or not E.lockItemID or C.db.modes.post then return false end
+    if C_AuctionHouse and C_AuctionHouse.IsThrottledMessageSystemReady then
+        E.throttleReady = C_AuctionHouse.IsThrottledMessageSystemReady() and true or false
+    end
+    if not E.throttleReady then return false end
+    return E.SendNextScan(E.lockItemID)
 end
 
 local function RollAvg(cur, count, sample)
@@ -364,6 +421,12 @@ function E.OnAuctionHouseClosed()
     E.pendingPost = nil
     E.searchItemID = nil
     E.searchStartedAt = nil
+    E.batchScanning = false
+    E.batchStartedAt = nil
+    E.batchItemSet = nil
+    E.batchDrillQueue = {}
+    E.batchLastDrillID = nil
+    E.batchLastDrillHasOwn = false
     E.priceStartedAt = nil
     E.buyStartedAt = nil
     E.lockItemID = nil
@@ -536,11 +599,25 @@ end
 function E.OnBrowseResultsUpdated()
     if not C_AuctionHouse or not C_AuctionHouse.GetBrowseResults then return end
     local ok, list = pcall(C_AuctionHouse.GetBrowseResults)
-    if ok and HarvestBrowseList(list) > 0 then
-        FireBrowseUpdate()
-    else
-        FireBrowseUpdate()
+    if ok and type(list) == "table" then
+        HarvestBrowseList(list)
+        if E.batchScanning and E.state == E.STATE_SCANNING then
+            E.ProcessBatchResults(list)
+        end
+    elseif E.batchScanning and E.state == E.STATE_SCANNING then
+        E.batchScanning = false
+        E.batchStartedAt = nil
+        E.batchItemSet = nil
+        E.batchFailStreak = (E.batchFailStreak or 0) + 1
+        if E.batchFailStreak >= 2 then
+            E.batchUnavailable = true
+            E.AddFeed("GONE", "Batch scan unsupported — switched to round-robin")
+            U.Print(U.Colors.near .. "Batch scan unavailable on this client — using round-robin." .. U.Colors.endc)
+        end
+        SetState(E.STATE_IDLE, "Batch scan unavailable — retrying...")
+        FireUpdate()
     end
+    FireBrowseUpdate()
 end
 
 function E.OnBrowseResultsAdded(added)
@@ -554,6 +631,12 @@ function E.OnThrottleUpdate()
         E.throttleReady = C_AuctionHouse.IsThrottledMessageSystemReady() and true or false
     else
         E.throttleReady = true
+    end
+    if E.throttleReady and E.ahOpen and E.state == E.STATE_IDLE then
+        if FlushPendingBrowse() then return end
+        if CanAutoScanNow(U.Now()) then
+            E.SendNextScan()
+        end
     end
 end
 
@@ -710,6 +793,12 @@ function E.Release()
     E.lockAttempts = 0
     E.searchItemID = nil
     E.searchStartedAt = nil
+    E.batchScanning = false
+    E.batchStartedAt = nil
+    E.batchItemSet = nil
+    E.batchDrillQueue = {}
+    E.batchLastDrillID = nil
+    E.batchLastDrillHasOwn = false
     E.priceStartedAt = nil
     E.buyStartedAt = nil
     SetState(E.STATE_IDLE, prevName and ("Released " .. prevName .. ".") or "Released.")
@@ -864,6 +953,17 @@ function E.ProcessSearchResults(itemID, results)
 
     local maxPrice, activeFloor = C.ComputeMaxPrice(entry, st)
     local eval = E.EvaluateCommodityResults(entry, results, maxPrice)
+
+    -- If this was a drill-down on an item flagged as containing the player's own listing
+    -- and no non-own cheap stock exists, briefly suppress re-drilling it at the same price.
+    if E.batchLastDrillID == itemID then
+        if E.batchLastDrillHasOwn and eval.underMaxQty == 0 then
+            E.batchOwnSkip[itemID] = { price = E.batchLastDrillPrice or st.lastLow or 0, untilAt = now + 5.0 }
+        end
+        E.batchLastDrillID = nil
+        E.batchLastDrillHasOwn = false
+        E.batchLastDrillPrice = nil
+    end
 
     E.session.checks = E.session.checks + 1
     st.checkCount = (st.checkCount or 0) + 1
@@ -1045,7 +1145,7 @@ function E.OnCommodityPriceUpdated(unitPrice, totalPrice)
     if validQuote and unitWithinMax and totalWithinMax and effectiveTotal <= money then
         p.confirmedUnit = effectiveUnit
         p.confirmedTotal = effectiveTotal
-        p.priceIncreased = (not p.isSkipScan and p.totalPrice and p.totalPrice > 0 and effectiveTotal > p.totalPrice) or false
+        p.priceIncreased = (not p.isSkipScan and not p.isPartialRetry and p.totalPrice and p.totalPrice > 0 and effectiveTotal > p.totalPrice) or false
         if p.isSkipScan then
             E.AddFeed("HIT", string.format("%s %d at avg %s (no scan)",
                 p.name, p.qty, U.FormatMoneyShort(effectiveUnit)))
@@ -1058,11 +1158,39 @@ function E.OnCommodityPriceUpdated(unitPrice, totalPrice)
             string.format("CONFIRM %d x %s — %s (%s ea)%s",
                 p.qty, p.name, U.FormatMoneyShort(effectiveTotal), U.FormatMoneyShort(effectiveUnit), deltaWarn))
         PlayFeedbackSound("ready")
+        FireUpdate()
     else
         -- Price moved above max, invalid quote, or we can't afford it: cancel immediately
         if C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then
             pcall(C_AuctionHouse.CancelCommoditiesPurchase)
         end
+
+        -- Partial-sweep fallback: if a multi-unit quote jumped over max, offer a smaller re-quote
+        -- (kept in STATE_HIT_READY so the retry runs safely on the next hardware event).
+        local retryMax = math.max(0, math.floor(tonumber(C.db and C.db.defaults and C.db.defaults.partialRetryMax) or 2))
+        local minQty = math.max(1, tonumber(entry and entry.minQty) or (C.db and C.db.defaults and C.db.defaults.minQty) or 1)
+        local isPriceJump = validQuote and (not unitWithinMax or not totalWithinMax) and effectiveTotal <= money
+        if isPriceJump and retryMax > 0 and (p.partialRetries or 0) < retryMax and (p.qty or 0) > minQty then
+            local badUnit = (rawUnit > p.maxUnitPrice) and rawUnit or effectiveUnit
+            local retryQty = math.max(minQty, math.floor(p.qty * 0.5))
+            if retryQty >= p.qty then retryQty = p.qty - 1 end
+            p.qty = retryQty
+            p.totalPrice = (p.unitPrice and p.unitPrice > 0) and (p.unitPrice * retryQty) or 0
+            p.confirmedUnit = nil
+            p.confirmedTotal = nil
+            p.priceIncreased = false
+            p.isPartialRetry = true
+            p.partialRetries = (p.partialRetries or 0) + 1
+            E.AddFeed("NEAR", string.format("%s rose to %s — retry %d",
+                p.name, U.FormatMoneyShort(badUnit), retryQty))
+            SetState(E.STATE_HIT_READY,
+                string.format("Price rose (%s) — tap to retry %d x %s",
+                    U.FormatMoneyShort(badUnit), retryQty, p.name))
+            PlayFeedbackSound("hit")
+            FireUpdate()
+            return
+        end
+
         local reason
         if not validQuote then
             reason = "invalid price quote"
@@ -1094,8 +1222,10 @@ function E.OnCommodityPriceUpdated(unitPrice, totalPrice)
         end
         E.pending = nil
         SetState(E.STATE_IDLE, "Skipped — " .. reason .. ".")
+        if not ChainLockScan() then
+            FireUpdate()
+        end
     end
-    FireUpdate()
 end
 
 function E.OnCommodityPriceUnavailable()
@@ -1125,7 +1255,9 @@ function E.OnCommodityPriceUnavailable()
     E.priceStartedAt = nil
     E.pending = nil
     SetState(E.STATE_IDLE, p.name .. " unavailable — resuming scan.")
-    FireUpdate()
+    if not ChainLockScan() then
+        FireUpdate()
+    end
 end
 
 function E.OnCommodityPurchaseSucceeded()
@@ -1199,7 +1331,9 @@ function E.OnCommodityPurchaseSucceeded()
     E.pending = nil
     SetState(E.STATE_IDLE, string.format("Bought %d x %s for %s!", p.qty, p.name, U.FormatMoneyShort(paid)))
     PlayFeedbackSound("buy")
-    FireUpdate()
+    if not ChainLockScan() then
+        FireUpdate()
+    end
 end
 
 function E.OnCommodityPurchaseFailed(errMsg)
@@ -1232,7 +1366,181 @@ function E.OnCommodityPurchaseFailed(errMsg)
     E.buyStartedAt = nil
     E.pending = nil
     SetState(E.STATE_IDLE, string.format("Beaten to %d x %s%s.", p.qty, p.name, suffix))
+    if not ChainLockScan() then
+        FireUpdate()
+    end
+end
+
+local BATCH_MAX_ITEMS = 100
+
+local function CanUseBatchScan(enabled)
+    if not C.db or C.db.defaults.batchScan == false or E.batchUnavailable then return false end
+    if C.db.modes and C.db.modes.post then return false end
+    if E.pendingBrowseQuery then return false end
+    if not C_AuctionHouse or not C_AuctionHouse.SearchForItemKeys or not C_AuctionHouse.GetBrowseResults then
+        return false
+    end
+    local minItems = math.max(2, math.floor(tonumber(C.db.defaults.batchMinItems) or 4))
+    return #enabled >= minItems
+end
+
+function E.ProcessBatchResults(list)
+    local now = U.Now()
+    if E.batchStartedAt then
+        local elapsedMs = math.max(1, math.floor((now - E.batchStartedAt) * 1000 + 0.5))
+        E.session.searchMs, E.session.searchCount = RollAvg(E.session.searchMs, E.session.searchCount, elapsedMs)
+    end
+    local itemSet = E.batchItemSet or {}
+    E.batchScanning = false
+    E.batchStartedAt = nil
+    E.batchItemSet = nil
+    E.searchStartedAt = nil
+    E.searchItemID = nil
+    E.batchFailStreak = 0
+
+    local seen = {}
+    local drills = {}
+    for _, r in ipairs(list or {}) do
+        local id = r and r.itemKey and r.itemKey.itemID
+        if id and itemSet[id] then
+            seen[id] = true
+            local entry = C.GetItemEntry(id)
+            if entry and entry.enabled then
+                local st = E.GetItemState(id)
+                local minPrice = tonumber(r.minPrice) or 0
+                local totalQty = tonumber(r.totalQuantity) or 0
+                local hasOwn = (r.containsOwnerItem and true) or false
+
+                E.session.checks = E.session.checks + 1
+                st.checkCount = (st.checkCount or 0) + 1
+                st.tuneChecks = (st.tuneChecks or 0) + 1
+                C.RecordHourlyCheck()
+                st.lastCheckAt = now
+                st.lastLow = minPrice
+                st.totalQty = totalQty
+                if totalQty == 0 then
+                    st.emptyStreak = math.min(6, (st.emptyStreak or 0) + 1)
+                else
+                    st.emptyStreak = 0
+                    st.skipCycles = 0
+                end
+                if minPrice > 0 then
+                    C.RecordPriceSample(id, minPrice, totalQty, 0)
+                end
+
+                local maxPrice = C.ComputeMaxPrice(entry, st)
+                if maxPrice > 0 and minPrice > 0 and minPrice <= maxPrice and totalQty > 0 and not C.db.modes.post then
+                    local skip = E.batchOwnSkip[id]
+                    local suppressed = hasOwn and skip and skip.price == minPrice and now < (skip.untilAt or 0)
+                    if not suppressed then
+                        drills[#drills + 1] = {
+                            itemID = id,
+                            discount = (maxPrice - minPrice) / maxPrice,
+                            minPrice = minPrice,
+                            hasOwn = hasOwn,
+                        }
+                    end
+                elseif maxPrice > 0 and minPrice > 0 then
+                    local nearLimit = math.floor(maxPrice * (1 + (C.db.defaults.nearPct / 100)) + 0.5)
+                    local closeLimit = math.floor(maxPrice * (1 + (C.db.defaults.closePct / 100)) + 0.5)
+                    if minPrice <= nearLimit then
+                        st.lastNearAt = now
+                        st.lastStatus = "NEAR"
+                        st.lastStatusAt = now
+                    elseif minPrice <= closeLimit then
+                        st.lastCloseAt = now
+                        st.lastStatus = "CLOSE"
+                        st.lastStatusAt = now
+                    end
+                end
+            end
+        end
+    end
+
+    for id in pairs(itemSet) do
+        if not seen[id] then
+            local st = E.GetItemState(id)
+            E.session.checks = E.session.checks + 1
+            st.checkCount = (st.checkCount or 0) + 1
+            C.RecordHourlyCheck()
+            st.lastCheckAt = now
+            st.lastLow = 0
+            st.totalQty = 0
+            st.emptyStreak = math.min(6, (st.emptyStreak or 0) + 1)
+        end
+    end
+
+    table.sort(drills, function(a, b)
+        if a.discount ~= b.discount then return a.discount > b.discount end
+        return a.minPrice < b.minPrice
+    end)
+    E.batchDrillQueue = drills
+
+    if #drills > 0 then
+        local top = table.remove(E.batchDrillQueue, 1)
+        local te = C.GetItemEntry(top.itemID)
+        SetState(E.STATE_IDLE, string.format("Batch hit on %s (%s) — verifying...",
+            te and te.name or ("#" .. top.itemID), U.FormatMoneyShort(top.minPrice)))
+        if C_AuctionHouse and C_AuctionHouse.IsThrottledMessageSystemReady then
+            E.throttleReady = C_AuctionHouse.IsThrottledMessageSystemReady() and true or false
+        end
+        if E.throttleReady then
+            E.batchLastDrillID = top.itemID
+            E.batchLastDrillHasOwn = top.hasOwn
+            E.batchLastDrillPrice = top.minPrice
+            E.SendNextScan(top.itemID)
+            return
+        else
+            table.insert(E.batchDrillQueue, 1, top)
+        end
+    else
+        local count = 0
+        for _ in pairs(itemSet) do count = count + 1 end
+        SetState(E.STATE_IDLE, string.format("Batch scanned %d items — watching...", count))
+    end
     FireUpdate()
+end
+
+function E.SendBatchScan(enabled)
+    if not enabled or #enabled == 0 then return false end
+    local total = #enabled
+    local numChunks = math.ceil(total / BATCH_MAX_ITEMS)
+    local chunkIdx = (E.batchChunkIndex % numChunks) + 1
+    E.batchChunkIndex = chunkIdx
+    local startIdx = (chunkIdx - 1) * BATCH_MAX_ITEMS + 1
+    local endIdx = math.min(total, startIdx + BATCH_MAX_ITEMS - 1)
+
+    local keys = {}
+    local itemSet = {}
+    for i = startIdx, endIdx do
+        local e = enabled[i]
+        keys[#keys + 1] = BuildItemKey(e.itemID)
+        itemSet[e.itemID] = true
+    end
+    if #keys == 0 then return false end
+
+    local now = U.Now()
+    E.lastScanSentAt = now
+    E.searchStartedAt = now
+    E.searchItemID = nil
+    E.batchScanning = true
+    E.batchStartedAt = now
+    E.batchItemSet = itemSet
+    SetState(E.STATE_SCANNING, string.format("Batch scanning %d items...", #keys))
+
+    local ok = pcall(C_AuctionHouse.SearchForItemKeys, keys, BuildPriceSorts())
+    if not ok then
+        E.batchScanning = false
+        E.batchStartedAt = nil
+        E.batchItemSet = nil
+        E.batchUnavailable = true
+        SetState(E.STATE_IDLE, "Batch scan unavailable — using round-robin.")
+        E.AddFeed("GONE", "SearchForItemKeys failed — switched to round-robin")
+        U.Print(U.Colors.near .. "Batch scan unavailable on this client — using round-robin." .. U.Colors.endc)
+        return false
+    end
+    FireUpdate()
+    return true
 end
 
 function E.SendNextScan(forceItemID)
@@ -1259,11 +1567,29 @@ function E.SendNextScan(forceItemID)
         end
     end
 
+    if not targetEntry and #E.batchDrillQueue > 0 then
+        while #E.batchDrillQueue > 0 and not targetEntry do
+            local nextDrill = table.remove(E.batchDrillQueue, 1)
+            local cand = C.GetItemEntry(nextDrill.itemID)
+            if cand and cand.enabled then
+                targetEntry = cand
+                E.batchLastDrillID = nextDrill.itemID
+                E.batchLastDrillHasOwn = nextDrill.hasOwn
+                E.batchLastDrillPrice = nextDrill.minPrice
+            end
+        end
+    end
+
     if not targetEntry then
         local enabled = GetEnabledItems()
         if #enabled == 0 then
             E.statusText = "No watchlist items enabled."
             return false
+        end
+        if CanUseBatchScan(enabled) then
+            if E.SendBatchScan(enabled) then
+                return true
+            end
         end
         local adaptive = C.db and C.db.defaults and C.db.defaults.adaptiveScan ~= false
         if adaptive and #enabled > 1 then
@@ -1307,27 +1633,27 @@ function E.ActionClick()
         return
     end
 
-    -- Stage 2: Confirm quoted commodity purchase
+    -- Stage 2: Confirm quoted commodity purchase (dispatch AH call before UI listeners)
     if E.state == E.STATE_CONFIRM_READY and E.pending then
         local p = E.pending
         E.buyStartedAt = U.Now()
         SetState(E.STATE_BUYING, string.format("Buying %d x %s...", p.qty, p.name))
-        FireUpdate()
         if C_AuctionHouse and C_AuctionHouse.ConfirmCommoditiesPurchase then
             C_AuctionHouse.ConfirmCommoditiesPurchase(p.itemID, p.qty)
         end
+        FireUpdate()
         return
     end
 
-    -- Stage 1: Request price quote for a detected HIT
+    -- Stage 1: Request price quote for a detected HIT (dispatch AH call before UI listeners)
     if E.state == E.STATE_HIT_READY and E.pending then
         local p = E.pending
         E.priceStartedAt = U.Now()
         SetState(E.STATE_GETTING_PRICE, string.format("Getting price for %d x %s...", p.qty, p.name))
-        FireUpdate()
         if C_AuctionHouse and C_AuctionHouse.StartCommoditiesPurchase then
             C_AuctionHouse.StartCommoditiesPurchase(p.itemID, p.qty)
         end
+        FireUpdate()
         return
     end
 
@@ -1354,10 +1680,10 @@ function E.ActionClick()
                 }
                 E.priceStartedAt = U.Now()
                 SetState(E.STATE_GETTING_PRICE, string.format("Getting price for %d x %s...", qty, entry.name))
-                FireUpdate()
                 if C_AuctionHouse and C_AuctionHouse.StartCommoditiesPurchase then
                     C_AuctionHouse.StartCommoditiesPurchase(entry.itemID, qty)
                 end
+                FireUpdate()
                 return
             end
         end
@@ -1395,6 +1721,17 @@ function E.Tick()
     local hitTimeout = tonumber(C.db.defaults.hitTimeout) or 20
     local confirmTimeout = tonumber(C.db.defaults.confirmTimeout) or 20
     if E.state == E.STATE_SCANNING and (now - E.stateEnteredAt) > 5.0 then
+        if E.batchScanning then
+            E.batchScanning = false
+            E.batchStartedAt = nil
+            E.batchItemSet = nil
+            E.batchFailStreak = (E.batchFailStreak or 0) + 1
+            if E.batchFailStreak >= 2 then
+                E.batchUnavailable = true
+                E.AddFeed("GONE", "Batch scan timed out — switched to round-robin")
+                U.Print(U.Colors.near .. "Batch scan timed out twice — falling back to round-robin." .. U.Colors.endc)
+            end
+        end
         E.searchItemID = nil
         E.searchStartedAt = nil
         SetState(E.STATE_IDLE, "Scan timed out — retrying...")
@@ -1432,28 +1769,12 @@ function E.Tick()
         return
     end
 
-    if E.state == E.STATE_IDLE and E.pendingBrowseQuery and C_AuctionHouse and C_AuctionHouse.SendBrowseQuery then
-        if C_AuctionHouse.IsThrottledMessageSystemReady then
-            E.throttleReady = C_AuctionHouse.IsThrottledMessageSystemReady() and true or false
-        end
-        if E.throttleReady then
-            local q = E.pendingBrowseQuery
-            E.pendingBrowseQuery = nil
-            pcall(C_AuctionHouse.SendBrowseQuery, {
-                searchString = q,
-                filters = {},
-                itemClassFilters = {},
-                sorts = {},
-            })
-            return
-        end
+    if FlushPendingBrowse() then
+        return
     end
 
-    if E.state == E.STATE_IDLE and (C.db.modes.autoScan or C.db.modes.suggest) and not C.db.modes.post and now >= (E.deferAutoScanUntil or 0) then
-        local interval = tonumber(C.db.defaults.scanInterval) or 0.25
-        if (now - E.lastScanSentAt) >= interval then
-            E.SendNextScan()
-        end
+    if CanAutoScanNow(now) then
+        E.SendNextScan()
     end
 end
 
@@ -1891,6 +2212,11 @@ function E.GetButtonInfo()
             E.pending.qty, E.pending.name, U.FormatMoneyShort(E.pending.confirmedTotal or E.pending.totalPrice), warn),
             true, "confirm"
     elseif E.state == E.STATE_HIT_READY and E.pending then
+        if E.pending.isPartialRetry then
+            return string.format("RETRY %d x %s (%s)",
+                E.pending.qty, E.pending.name, U.FormatMoneyShort(E.pending.unitPrice)),
+                true, "hit"
+        end
         return string.format("GET PRICE: %d x %s (%s)",
             E.pending.qty, E.pending.name, U.FormatMoneyShort(E.pending.unitPrice)),
             true, "hit"

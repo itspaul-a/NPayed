@@ -27,6 +27,8 @@ A standalone **day-trader style commodity Auction House terminal** for **World o
   - **Best Times:** Hoverable 24-hour local hit-rate and profit bars with best hour and 2-hour window recommendations.
   - **Gold:** Multi-character Net Liquidation curve, hoverable daily gold earned bars, and CSV export.
 - **Safety, Alerts & Tools**
+  - **Batch radar scanning** (`C_AuctionHouse.SearchForItemKeys`) watches your entire enabled watchlist (`>= 4` items, up to 100 per chunk) in a single throttled query, then immediately drills down with `SendSearchQuery` in best-discount order (own-listing cooldown, `LOCK ON` bypass, and automatic round-robin fallback if unsupported or timed out).
+  - **Low-latency buy pipeline:** dispatches `StartCommoditiesPurchase` / `ConfirmCommoditiesPurchase` before UI listeners, pauses pop-out charts and Tools redraws during active snipes, triggers scans directly on `AUCTION_HOUSE_THROTTLED_SYSTEM_READY` (`0.05s` default floor), chains immediate `LOCK ON` re-scans, and offers hardware-event-safe smaller-quantity retries (`RETRY <qty>`) on price jumps.
   - ROI-driven `SUGGEST` mode (auto-scan + auto-apply safe `maxPct` nudges).
   - Gold reserve, session spend cap, adaptive scan backoff, and **one-click `Sync Drifting Floors`**.
   - Floating buy alert popup, Master-channel alert dings, BetterFishing-style `Mute Other Audio at AH`, and keybindable Mailbox Helper (`MAIL`).
@@ -45,6 +47,9 @@ A standalone **day-trader style commodity Auction House terminal** for **World o
 | `/np scale <0.7-1.4>` | Set terminal UI scale |
 | `/np sound` / `/np mute` | Toggle alert dings / AH audio mute |
 | `/np reserve <amt>` / `/np cap <amt>` / `/np roi <pct>` | Configure safety caps & target ROI |
+| `/np scan <0.02-2.0>` | Show or set throttle-paced scan floor (default `0.05s`) |
+| `/np retry <0-5>` | Show or set partial-qty retries on price jump (default `2`) |
+| `/np batch [min]` | Toggle `SearchForItemKeys` batch radar (or set min items, default `4`) |
 
 ## Keybindings (`ESC → Keybindings → NPayed`)
 
