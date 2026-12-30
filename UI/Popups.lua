@@ -265,7 +265,7 @@ function P.ToggleTools(anchor)
     if toolsFrame and toolsFrame:IsShown() then toolsFrame:Hide(); return end
     if not toolsFrame then
         local f = CreateFrame("Frame", "NPayedToolsFrame", UIParent, "BackdropTemplate")
-        f:SetSize(446, 362)
+        f:SetSize(446, 376)
         f:SetFrameStrata("DIALOG")
         f:SetMovable(true)
         f:EnableMouse(true)
@@ -314,8 +314,15 @@ function P.ToggleTools(anchor)
         muteLbl:SetText("Mute Other Audio at AH")
         f.muteCB = muteCB
 
+        local batchCB = T.CreateCheckbox(f, 14)
+        batchCB:SetPoint("TOPLEFT", 248, -113)
+        local batchLbl = T.CreateText(f, 10, { 0.80, 0.84, 0.90, 1 }, "LEFT", "MIDDLE")
+        batchLbl:SetPoint("LEFT", batchCB, "RIGHT", 6, 0)
+        batchLbl:SetText("Batch Scan Radar")
+        f.batchCB = batchCB
+
         local saveBtn = T.CreateButton(f, "Apply Settings", 172, 22, "blue")
-        saveBtn:SetPoint("TOPLEFT", 248, -118)
+        saveBtn:SetPoint("TOPLEFT", 248, -138)
         saveBtn:SetScript("OnClick", function()
             local r = U.ParseMoneyInput(f.reserveBox:GetText())
             C.db.defaults.goldReserve = (r and r >= 0) and r or 0
@@ -332,6 +339,10 @@ function P.ToggleTools(anchor)
             end
             C.db.defaults.adaptiveScan = adaptCB:GetChecked() and true or false
             C.db.ui.showBuyPopup = buyPopCB:GetChecked() and true or false
+            local wantBatch = batchCB:GetChecked() and true or false
+            if (C.db.defaults.batchScan == true) ~= wantBatch then
+                E.SetBatchScan(wantBatch)
+            end
             local wantMute = muteCB:GetChecked() and true or false
             C.db.defaults.muteOtherAudio = wantMute
             if E.ahOpen then E.SetMuteOtherAudio(wantMute)
@@ -342,13 +353,13 @@ function P.ToggleTools(anchor)
         end)
 
         local exportWL = T.CreateButton(f, "Export Watchlist", 172, 22, "default")
-        exportWL:SetPoint("TOPLEFT", 248, -144)
+        exportWL:SetPoint("TOPLEFT", 248, -162)
         exportWL:SetScript("OnClick", function()
             P.ShowTextModal("Export Watchlist", C.ExportWatchlist(), f)
         end)
 
         local importWL = T.CreateButton(f, "Import List (or SWEEP1)", 172, 22, "default")
-        importWL:SetPoint("TOPLEFT", 248, -170)
+        importWL:SetPoint("TOPLEFT", 248, -186)
         importWL:SetScript("OnClick", function()
             P.ShowTextModal("Import Watchlist / SWEEP1 / Auctionator", "", f, "Import", function(txt)
                 local a, sk = C.ImportWatchlist(txt)
@@ -358,7 +369,7 @@ function P.ToggleTools(anchor)
         end)
 
         local syncDriftBtn = T.CreateButton(f, "Sync Drifting Floors", 172, 22, "default")
-        syncDriftBtn:SetPoint("TOPLEFT", 248, -196)
+        syncDriftBtn:SetPoint("TOPLEFT", 248, -210)
         syncDriftBtn:SetScript("OnClick", function()
             local n = E.SyncDriftingFloors()
             if n == 0 then U.Print("No drifting manual floors right now.") end
@@ -367,7 +378,7 @@ function P.ToggleTools(anchor)
         f.syncDriftBtn = syncDriftBtn
 
         local syncSweepBtn = T.CreateButton(f, "Sync from Sweep", 172, 22, "default")
-        syncSweepBtn:SetPoint("TOPLEFT", 16, -196)
+        syncSweepBtn:SetPoint("TOPLEFT", 16, -210)
         syncSweepBtn:SetScript("OnClick", function()
             if C.ImportFromSweepDB() then
                 if NPayedTerminalFrame and NPayedTerminalFrame.chartsView then
@@ -381,11 +392,11 @@ function P.ToggleTools(anchor)
         f.syncSweepBtn = syncSweepBtn
 
         local gDiv = T.CreateDivider(f, false, 1)
-        gDiv:SetPoint("TOPLEFT", 14, -224)
-        gDiv:SetPoint("TOPRIGHT", -14, -224)
+        gDiv:SetPoint("TOPLEFT", 14, -238)
+        gDiv:SetPoint("TOPRIGHT", -14, -238)
 
         local gHdr = T.CreateText(f, 9, { 0.30, 0.62, 1.00, 1 }, "LEFT", "MIDDLE")
-        gHdr:SetPoint("TOPLEFT", 16, -232)
+        gHdr:SetPoint("TOPLEFT", 16, -246)
         gHdr:SetText("WATCHLIST GROUPS")
 
         f.groupBtns = {}
@@ -393,7 +404,7 @@ function P.ToggleTools(anchor)
             local col = (i - 1) % 2
             local row = math.floor((i - 1) / 2)
             local gb = T.CreateToggleButton(f, "", 202, 22)
-            gb:SetPoint("TOPLEFT", 16 + col * 210, -250 - row * 25)
+            gb:SetPoint("TOPLEFT", 16 + col * 210, -264 - row * 25)
             gb:SetScript("OnClick", function()
                 if gb._group then
                     C.SetGroupEnabled(gb._group, not gb._turnOff)
@@ -431,6 +442,7 @@ function P.RefreshTools()
     f.adaptCB:SetChecked(C.db.defaults.adaptiveScan ~= false)
     f.buyPopCB:SetChecked(C.db.ui.showBuyPopup ~= false)
     f.muteCB:SetChecked(C.db.defaults.muteOtherAudio == true)
+    if f.batchCB then f.batchCB:SetChecked(C.db.defaults.batchScan == true) end
 
     if f.syncDriftBtn then
         local driftCount = #E.GetDriftingFloors()

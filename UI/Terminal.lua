@@ -900,7 +900,7 @@ function Term.Build()
     local colFilter = CreateFrame("Frame", nil, wlCol)
     colFilter:SetPoint("TOPLEFT", 4, -24); colFilter:SetPoint("TOPRIGHT", -4, -24); colFilter:SetHeight(18)
     f.wlFilterBtns = {}
-    local fdefs = { { "all", "All", 32 }, { "on", "ON", 30 }, { "group", "Grp", 38 } }
+    local fdefs = { { "all", "All", 28 }, { "on", "ON", 26 }, { "group", "Grp", 32 } }
     local fx = 2
     for _, fd in ipairs(fdefs) do
         local fb = T.CreateToggleButton(colFilter, fd[2], fd[3], 16)
@@ -931,8 +931,23 @@ function Term.Build()
         f.wlFilterBtns[fd[1]] = fb
         fx = fx + fd[3] + 3
     end
+    f.wlBatchBtn = T.CreateToggleButton(colFilter, "BATCH", 42, 16)
+    f.wlBatchBtn:SetPoint("LEFT", fx + 2, 0)
+    f.wlBatchBtn:SetScript("OnClick", function()
+        local on = E.ToggleBatchScan()
+        U.Print("Batch scan (SearchForItemKeys): " .. (on and (U.Colors.hit .. "ON") or (U.Colors.lost .. "OFF")) .. U.Colors.endc)
+        Term.Refresh()
+    end)
+    f.wlBatchBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Batch Scan Radar (opt-in)")
+        GameTooltip:AddLine("ON: queries all enabled items via SearchForItemKeys,\nthen drills dips with SendSearchQuery.", 0.78, 0.84, 0.92)
+        GameTooltip:AddLine("OFF: direct round-robin SendSearchQuery (fastest per hit).", 0.62, 0.68, 0.78)
+        GameTooltip:Show()
+    end)
+    f.wlBatchBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.wlGrpTxt = T.CreateText(colFilter, 7, { 0.30, 0.62, 1.00, 1 }, "RIGHT", "MIDDLE")
-    f.wlGrpTxt:SetPoint("RIGHT", -4, 0); f.wlGrpTxt:SetWidth(80)
+    f.wlGrpTxt:SetPoint("RIGHT", -2, 0); f.wlGrpTxt:SetWidth(52)
 
     local colSub = CreateFrame("Frame", nil, wlCol)
     colSub:SetPoint("TOPLEFT", 1, -43); colSub:SetPoint("TOPRIGHT", -1, -43); colSub:SetHeight(17)
@@ -1765,6 +1780,7 @@ function Term.Refresh(forceCharts)
     f.sortTxt:SetText(C.db.ui.watchlistSort or "manual")
     local wlFilt = C.db.ui.watchlistFilter or "all"
     for k, fb in pairs(f.wlFilterBtns) do fb:SetActive(wlFilt == k) end
+    if f.wlBatchBtn then f.wlBatchBtn:SetActive(C.db.defaults.batchScan == true) end
     f.wlGrpTxt:SetText(wlFilt == "group" and (C.db.ui.watchlistGroup or "") or "")
 
     local vis = Term.GetVisibleWatchlist()

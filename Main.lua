@@ -225,17 +225,10 @@ SlashCmdList["NPAYED"] = function(msg)
         local v = tonumber(rest)
         if v and v >= 2 and v <= 50 then
             C.db.defaults.batchMinItems = math.floor(v + 0.5)
-            C.db.defaults.batchScan = true
-            E.batchUnavailable = false
-            E.batchFailStreak = 0
-            U.Print("Batch scan enabled (min " .. C.db.defaults.batchMinItems .. " items).")
+            E.SetBatchScan(true)
+            U.Print("Batch scan ON (min " .. C.db.defaults.batchMinItems .. " items).")
         else
-            local on = not (C.db.defaults.batchScan ~= false)
-            C.db.defaults.batchScan = on
-            if on then
-                E.batchUnavailable = false
-                E.batchFailStreak = 0
-            end
+            local on = E.ToggleBatchScan()
             U.Print("Batch scan (SearchForItemKeys): " .. (on and (U.Colors.hit .. "ON") or (U.Colors.lost .. "OFF")) .. U.Colors.endc
                 .. string.format(" (min %d items)", tonumber(C.db.defaults.batchMinItems) or 4))
         end

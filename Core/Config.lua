@@ -51,7 +51,7 @@ local DEFAULT_DB = {
         goldReserve = 0,     -- never spend below this copper balance (0 = disabled)
         sessionSpendCap = 0, -- max copper to spend per session (0 = unlimited)
         adaptiveScan = true, -- prioritize active/hot items and back off on 0-supply items
-        batchScan = true,    -- use C_AuctionHouse.SearchForItemKeys radar when >= batchMinItems enabled (auto-fallback)
+        batchScan = false,   -- opt-in C_AuctionHouse.SearchForItemKeys radar (auto-fallback if unsupported/empty)
         batchMinItems = 4,   -- minimum enabled items before switching from round-robin to batch radar
         floorDriftPct = 25,  -- warn when recent market drifts >X% from manual Floor
         targetMinROI = 20,   -- desired net ROI % (after 5% AH cut) for Suggest mode
@@ -199,6 +199,14 @@ function C.Init()
         C.db.fastScanMigrated = true
         if tonumber(C.db.defaults and C.db.defaults.scanInterval) == 0.25 then
             C.db.defaults.scanInterval = 0.05
+        end
+    end
+
+    -- Make batch scan opt-in once for players who received the initial auto-on default
+    if not C.db.batchOptInMigrated then
+        C.db.batchOptInMigrated = true
+        if C.db.defaults then
+            C.db.defaults.batchScan = false
         end
     end
 

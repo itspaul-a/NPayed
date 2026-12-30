@@ -1,5 +1,18 @@
 # NPayed Changelog
 
+## 2026-12-30 — Make Batch Scan Opt-In with UI Toggle & Empty-Result Guard
+
+### Fixes & Changes
+- Made `batchScan` **off by default** (`false`) with a one-time `batchOptInMigrated` check in `Core/Config.lua` so players who got the initial auto-on default return immediately to direct round-robin `SendSearchQuery` (no extra drill-down hop or stale browse-cache misses).
+- Added clickable **`BATCH`** toggle button directly in the watchlist filter header (`UI/Terminal.lua`) with tooltip, plus a **`Batch Scan Radar`** checkbox in **`TOOLS` → `Settings & Safety`** (`UI/Popups.lua`). Both share `E.SetBatchScan()` / `E.ToggleBatchScan()` in `Core/Engine.lua` along with `/np batch`.
+- Fixed a silent 0-hit bug in `E.ProcessBatchResults()` (`Core/Engine.lua`): if `SearchForItemKeys` returns `{}` or zero matching `itemKey` rows (`seenCount == 0`), it previously reset `batchFailStreak = 0` and marked every item as `0` supply forever. It now preserves existing prices, logs `Batch matched 0/N items (raw rows: R)` to the tape, and auto-disables `batchScan` back to round-robin after 2 consecutive empty responses.
+- Added a one-time diagnostic tape line (`Batch radar matched X/N items (D dips)`) on the first successful batch scan when toggled on so you can verify live WoW Forever (`16001`) results immediately.
+
+### Verification
+- `luac -p` syntax check passed across all modified Lua files.
+- `test_batch_scan.lua`: 11/11 checks passed (including opt-in migration, empty-result guard preserving `lastLow` + auto-disabling after 2 misses, and clean live toggling back to round-robin).
+- `test_buy_speed.lua`: 9/9 checks passed.
+
 ## 2026-12-30 — Batch Scan Radar & Buy-Speed Pack
 
 ### Batch Scan Radar (`SearchForItemKeys`)

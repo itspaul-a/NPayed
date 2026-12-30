@@ -50,6 +50,7 @@ E.batchLastDrillHasOwn = false
 E.batchOwnSkip = {}
 E.batchUnavailable = false
 E.batchFailStreak = 0
+E.batchLoggedFirst = false
 E.statusText = "Open the Auction House to start scanning."
 
 E.session = {
@@ -1371,10 +1372,41 @@ function E.OnCommodityPurchaseFailed(errMsg)
     end
 end
 
+function E.SetBatchScan(enabled)
+    if not C.db or not C.db.defaults then return false end
+    enabled = enabled and true or false
+    C.db.defaults.batchScan = enabled
+    E.batchScanning = false
+    E.batchStartedAt = nil
+    E.batchItemSet = nil
+    E.batchDrillQueue = {}
+    E.batchLastDrillID = nil
+    E.batchLastDrillHasOwn = false
+    E.batchLastDrillPrice = nil
+    if enabled then
+        E.batchUnavailable = false
+        E.batchFailStreak = 0
+        E.batchLoggedFirst = false
+        E.statusText = string.format("Batch scan ON (min %d items).", tonumber(C.db.defaults.batchMinItems) or 4)
+    else
+        E.statusText = "Batch scan OFF — direct round-robin active."
+    end
+    if E.state == E.STATE_SCANNING and E.searchItemID == nil then
+        SetState(E.STATE_IDLE, E.statusText)
+    end
+    FireUpdate()
+    return enabled
+end
+
+function E.ToggleBatchScan()
+    local cur = (C.db and C.db.defaults and C.db.defaults.batchScan) == true
+    return E.SetBatchScan(not cur)
+end
+
 local BATCH_MAX_ITEMS = 100
 
 local function CanUseBatchScan(enabled)
-    if not C.db or C.db.defaults.batchScan == false or E.batchUnavailable then return false end
+    if not C.db or C.db.defaults.batchScan ~= true or E.batchUnavailable then return false end
     if C.db.modes and C.db.modes.post then return false end
     if E.pendingBrowseQuery then return false end
     if not C_AuctionHouse or not C_AuctionHouse.SearchForItemKeys or not C_AuctionHouse.GetBrowseResults then
@@ -1391,19 +1423,24 @@ function E.ProcessBatchResults(list)
         E.session.searchMs, E.session.searchCount = RollAvg(E.session.searchMs, E.session.searchCount, elapsedMs)
     end
     local itemSet = E.batchItemSet or {}
+    local expectedCount = 0
+    for _ in pairs(itemSet) do expectedCount = expectedCount + 1 end
     E.batchScanning = false
     E.batchStartedAt = nil
     E.batchItemSet = nil
     E.searchStartedAt = nil
     E.searchItemID = nil
-    E.batchFailStreak = 0
 
     local seen = {}
+    local seenCount = 0
     local drills = {}
     for _, r in ipairs(list or {}) do
         local id = r and r.itemKey and r.itemKey.itemID
         if id and itemSet[id] then
-            seen[id] = true
+            if not seen[id] then
+                seen[id] = true
+                seenCount = seenCount + 1
+            end
             local entry = C.GetItemEntry(id)
             if entry and entry.enabled then
                 local st = E.GetItemState(id)
@@ -1457,6 +1494,30 @@ function E.ProcessBatchResults(list)
         end
     end
 
+    -- Guard against SearchForItemKeys returning {} or unmatched itemKeys on this client:
+    -- do NOT wipe every item's price/supply and trip the circuit breaker after 2 empty responses.
+    if expectedCount > 0 and seenCount == 0 then
+        E.batchFailStreak = (E.batchFailStreak or 0) + 1
+        E.AddFeed("GONE", string.format("Batch matched 0/%d items (raw rows: %d)", expectedCount, #(list or {})))
+        if E.batchFailStreak >= 2 then
+            E.batchUnavailable = true
+            C.db.defaults.batchScan = false
+            U.Print(U.Colors.near .. "Batch scan returned 0 matching items twice — switched back to round-robin." .. U.Colors.endc)
+            SetState(E.STATE_IDLE, "Batch returned 0 items — round-robin ON.")
+        else
+            SetState(E.STATE_IDLE, string.format("Batch matched 0/%d — retrying...", expectedCount))
+        end
+        FireUpdate()
+        return
+    end
+
+    E.batchFailStreak = 0
+    if not E.batchLoggedFirst then
+        E.batchLoggedFirst = true
+        E.AddFeed("TUNE", string.format("Batch radar matched %d/%d items (%d dip%s)",
+            seenCount, expectedCount, #drills, #drills == 1 and "" or "s"))
+    end
+
     for id in pairs(itemSet) do
         if not seen[id] then
             local st = E.GetItemState(id)
@@ -1494,9 +1555,7 @@ function E.ProcessBatchResults(list)
             table.insert(E.batchDrillQueue, 1, top)
         end
     else
-        local count = 0
-        for _ in pairs(itemSet) do count = count + 1 end
-        SetState(E.STATE_IDLE, string.format("Batch scanned %d items — watching...", count))
+        SetState(E.STATE_IDLE, string.format("Batch scanned %d/%d items — watching...", seenCount, expectedCount))
     end
     FireUpdate()
 end
