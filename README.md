@@ -29,6 +29,7 @@ A standalone **day-trader style commodity Auction House terminal** for **World o
 - **Safety, Alerts & Tools**
   - **Optional batch radar scanning** (`BATCH` toggle in watchlist header / Tools / `/np batch`, **off by default**): queries your enabled watchlist (`>= 4` items, up to 100 per chunk) via `C_AuctionHouse.SearchForItemKeys`, then drills down with `SendSearchQuery` in best-discount order (own-listing cooldown, `LOCK ON` bypass, empty-result guard, and automatic round-robin fallback).
   - **Low-latency buy pipeline:** dispatches `StartCommoditiesPurchase` / `ConfirmCommoditiesPurchase` before UI listeners, pauses pop-out charts and Tools redraws during active snipes, triggers scans directly on `AUCTION_HOUSE_THROTTLED_SYSTEM_READY` (`0.05s` default floor), chains immediate `LOCK ON` re-scans, and offers hardware-event-safe smaller-quantity retries (`RETRY <qty>`) on price jumps.
+  - **Optional `Leave 1` bait protection** (`leaveOneBait`, off by default, in **`TOOLS`** / `/np leave1`) caps `sweepQty` to `underMaxQty - 1` whenever you would otherwise clear the last under-max unit, keeping at least 1 unit visible on the AH (and skipping lone 1-unit bait listings).
   - ROI-driven `SUGGEST` mode (auto-scan + auto-apply safe `maxPct` nudges).
   - Gold reserve, session spend cap, adaptive scan backoff, and **one-click `Sync Drifting Floors`**.
   - Floating buy alert popup, Master-channel alert dings, BetterFishing-style `Mute Other Audio at AH`, and keybindable Mailbox Helper (`MAIL`).
@@ -50,6 +51,7 @@ A standalone **day-trader style commodity Auction House terminal** for **World o
 | `/np scan <0.02-2.0>` | Show or set throttle-paced scan floor (default `0.05s`) |
 | `/np retry <0-5>` | Show or set partial-qty retries on price jump (default `2`) |
 | `/np batch [min]` | Toggle `SearchForItemKeys` batch radar (or set min items, default `4`) |
+| `/np leave1` | Toggle `Leave 1 Bait Unit` (keep 1 under-max unit on the AH) |
 
 ## Keybindings (`ESC → Keybindings → NPayed`)
 

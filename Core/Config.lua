@@ -41,6 +41,7 @@ local DEFAULT_DB = {
         minQty = 1,          -- minimum under-max qty to trigger hit (display denominator: threshold/10)
         targetQty = 10,      -- displayed "Under max X/target" threshold
         maxBuyQty = 200,     -- cap per sweep purchase
+        leaveOneBait = false, -- leave 1 unit under max on the AH when sweeping (keeps bait price up)
         nearPct = 5,         -- within X% above max -> NEAR
         closePct = 10,       -- within X% above max -> CLOSE
         lockMaxAttempts = 8, -- LOCKED x/N

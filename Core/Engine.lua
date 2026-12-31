@@ -858,7 +858,12 @@ function E.EvaluateCommodityResults(entry, results, maxPrice, playerMoney)
     local nearLimit = maxPrice > 0 and math.floor(maxPrice * (1 + (C.db.defaults.nearPct / 100)) + 0.5) or 0
     local closeLimit = maxPrice > 0 and math.floor(maxPrice * (1 + (C.db.defaults.closePct / 100)) + 0.5) or 0
     local maxBuyCap = math.max(1, tonumber(entry.maxBuyQty) or C.db.defaults.maxBuyQty or 200)
+    local leaveOne = entry.leaveOneBait
+    if leaveOne == nil then
+        leaveOne = (C.db and C.db.defaults and C.db.defaults.leaveOneBait) == true
+    end
     local moneyLeft = E.GetSpendableGold(playerMoney)
+    local lastTakenPrice = 0
 
     for _, r in ipairs(results) do
         local price = tonumber(r.unitPrice or r.price) or 0
@@ -879,6 +884,7 @@ function E.EvaluateCommodityResults(entry, results, maxPrice, playerMoney)
                             sweepQty = sweepQty + take
                             sweepCost = sweepCost + (take * price)
                             moneyLeft = moneyLeft - (take * price)
+                            lastTakenPrice = price
                         end
                     end
                 end
@@ -890,6 +896,12 @@ function E.EvaluateCommodityResults(entry, results, maxPrice, playerMoney)
                 end
             end
         end
+    end
+
+    -- Optional bait protection: leave 1 unit under max on the AH by dropping the highest-priced swept unit
+    if leaveOne and sweepQty >= 1 and underMaxQty >= 1 and sweepQty >= underMaxQty then
+        sweepQty = underMaxQty - 1
+        sweepCost = math.max(0, sweepCost - lastTakenPrice)
     end
 
     local sweepAvg = sweepQty > 0 and math.ceil(sweepCost / sweepQty) or 0

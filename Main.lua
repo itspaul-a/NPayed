@@ -232,6 +232,11 @@ SlashCmdList["NPAYED"] = function(msg)
             U.Print("Batch scan (SearchForItemKeys): " .. (on and (U.Colors.hit .. "ON") or (U.Colors.lost .. "OFF")) .. U.Colors.endc
                 .. string.format(" (min %d items)", tonumber(C.db.defaults.batchMinItems) or 4))
         end
+    elseif cmd == "leave1" or cmd == "bait" then
+        local on = not (C.db.defaults.leaveOneBait == true)
+        C.db.defaults.leaveOneBait = on
+        U.Print("Leave 1 bait unit: " .. (on and (U.Colors.hit .. "ON") or (U.Colors.lost .. "OFF")) .. U.Colors.endc)
+        E.Notify()
     elseif cmd == "suggest" then
         local shown = 0
         for _, e in ipairs(C.db.watchlist or {}) do
@@ -274,6 +279,6 @@ SlashCmdList["NPAYED"] = function(msg)
         C.db.ui.autoShowWithAH = not C.db.ui.autoShowWithAH
         U.Print("Auto-show with AH: " .. (C.db.ui.autoShowWithAH and (U.Colors.hit .. "ON") or (U.Colors.lost .. "OFF")) .. U.Colors.endc)
     else
-        U.Print("Commands: /np [show|hide|add <item>|charts|post|history|progress|best|gold|tools|export|import|scale|reserve|cap|roi|scan|retry|batch|suggest|group|sound|mute|release|reset|autoshow]")
+        U.Print("Commands: /np [show|hide|add <item>|charts|post|history|progress|best|gold|tools|export|import|scale|reserve|cap|roi|scan|retry|batch|leave1|suggest|group|sound|mute|release|reset|autoshow]")
     end
 end

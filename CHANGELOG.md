@@ -1,5 +1,17 @@
 # NPayed Changelog
 
+## 2026-12-30 — Optional Leave 1 Bait Unit Toggle
+
+### Added
+- Added global `leaveOneBait = false` option in `Core/Config.lua` (also respects optional per-item `entry.leaveOneBait`).
+- Updated `E.EvaluateCommodityResults()` (`Core/Engine.lua`) to cap `sweepQty` to `underMaxQty - 1` when `leaveOneBait` is enabled and the sweep would otherwise clear every unit under `maxPrice`. Subtracts `lastTakenPrice` (top swept unit, matching WoW's lowest-first purchase order) so `sweepCost` and `sweepAvg` stay exact, and leaves lone 1-unit bait listings untouched (`sweepQty = 0`).
+- Added **`Leave 1 Bait Unit`** checkbox in **`TOOLS` → Settings & Safety** (`UI/Popups.lua`).
+- Added **`/np leave1`** (alias **`/np bait`**) command in `Main.lua`.
+
+### Verification
+- `luac -p` syntax check passed across all modified Lua files.
+- Headless `luajit` tests passed (`test_leave_one.lua`, `test_batch_scan.lua`, `test_buy_speed.lua`).
+
 ## 2026-12-30 — Make Batch Scan Opt-In with UI Toggle & Empty-Result Guard
 
 ### Fixes & Changes
