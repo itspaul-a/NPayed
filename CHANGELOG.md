@@ -1,5 +1,12 @@
 # NPayed Changelog
 
+## 2026-12-30 — GitHub Repository Setup & Documentation
+
+### Added
+- Connected local repository to `git@github.com:itspaul-a/NPayed.git` (`origin/main`), preserving full commit history.
+- Expanded `README.md` with full feature breakdown, installation & Sweep sync steps, complete slash commands & keybindings tables, CSV export schemas, project layout, and compliance notes.
+- Added `.gitignore` for macOS metadata, editor files, and logs.
+
 ## 2026-12-30 — Optional Leave 1 Bait Unit Toggle
 
 ### Added
