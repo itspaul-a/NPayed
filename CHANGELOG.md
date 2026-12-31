@@ -1,5 +1,18 @@
 # NPayed Changelog
 
+## 2026-12-30 — Day-of-Week Support in Best Times
+
+### Added
+- Added `U.LocalWeekday()`, `U.WeekdayShort()`, and `U.WeekdayName()` helpers in `Core/Util.lua` (`1=Sun`..`7=Sat`).
+- Added `weekdayHourlyStats[1..7][0..23]` in `Core/Config.lua` (also included in `ImportFromSweepDB()` and cleared by `ClearTimeStats()`).
+- Updated `C.RecordHourlyCheck()`, `C.RecordHourlyEvent()`, and `C.RecordHourlyBuy()` to record into both the all-days `hourlyStats` rollup (preserving existing historical data) and `weekdayHourlyStats`.
+- Extended `C.GetBestScanTimes(metric, dayFilter)` to support `"all"`, `"weekday"` (Mon–Fri), `"weekend"` (Sat–Sun), or individual days `1..7`, and to return `bestDay` and `weekdaySummary[1..7]`.
+- Added day-of-week filter pills (`All`, `Wk`, `End`, `Sun`–`Sat`) with per-day hover tooltips, today highlight, dynamic chart/header labels, and a `Best Day` readout inside the **Best Times** tab (`UI/Terminal.lua`).
+
+### Verification
+- `luac -p` syntax check passed across all modified Lua files.
+- Headless `luajit` suites passed (`test_best_times.lua`, `test_leave_one.lua`, `test_batch_scan.lua`, `test_buy_speed.lua`).
+
 ## 2026-12-30 — GitHub Repository Setup & Documentation
 
 ### Added

@@ -183,6 +183,35 @@ function U.LocalHour(ts)
     return math.floor((ts % 86400) / 3600)
 end
 
+-- Returns local weekday 1..7 (1=Sun, 2=Mon, ..., 7=Sat) matching Lua date("*t").wday
+function U.LocalWeekday(ts)
+    ts = ts or U.Epoch()
+    if date then
+        local ok, t = pcall(date, "*t", ts)
+        if ok and type(t) == "table" and type(t.wday) == "number" then
+            return t.wday
+        end
+    end
+    local ok, t = pcall(os.date, "*t", ts)
+    if ok and type(t) == "table" and type(t.wday) == "number" then
+        return t.wday
+    end
+    return 1
+end
+
+local WEEKDAY_SHORT = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
+local WEEKDAY_FULL = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+
+function U.WeekdayShort(wday)
+    local d = math.floor(tonumber(wday) or 1)
+    return WEEKDAY_SHORT[d] or "Sun"
+end
+
+function U.WeekdayName(wday)
+    local d = math.floor(tonumber(wday) or 1)
+    return WEEKDAY_FULL[d] or "Sunday"
+end
+
 function U.DateKey(ts)
     ts = ts or U.Epoch()
     if date then

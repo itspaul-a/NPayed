@@ -36,7 +36,7 @@
 - **Post** — Bag commodity seller with undercut scanner, `12h` / `24h` / `48h` duration, copper undercut control (defaults to `0c` for LIFO matching), floor clamping (`postFloorPct`), and one-click cancel (`Cxl`).
 - **History** — Execution log tracking `BUY` and `POST` records, **Estimated P&L** (net of 5% AH cut vs. Floor), and **Realized P&L** (auto-captured from sold owned auctions with `auctionID` deduplication) + CSV export.
 - **Progress & Leaderboard** — Cumulative P&L curve, hoverable daily P&L bars, and sortable per-item ROI leaderboard + CSV export.
-- **Best Times** — Hoverable 24-hour local hit-rate and profit bars with best hour and 2-hour window highlights.
+- **Best Times** — Hoverable 24-hour local hit-rate and profit bars with day-of-week filtering (`All` / `Wk` Mon–Fri / `End` Sat–Sun / `Sun`–`Sat`), hover tooltips per weekday, `Best Day` readout, and best hour / 2-hour window highlights.
 - **Gold** — Multi-character Net Liquidation curve, daily OHLC/flow tracking, and CSV export.
 
 ### Safety, Alerts & Quality of Life

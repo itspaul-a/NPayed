@@ -621,7 +621,8 @@ local function BuildBestTimesView(parent)
     local hdr = CreateFrame("Frame", nil, p, "BackdropTemplate")
     hdr:SetPoint("TOPLEFT", 8, -322); hdr:SetSize(544, 20)
     T.ApplyBox(hdr, U.Colors.rail, U.Colors.border, T.ROW_BACKDROP)
-    local ht = T.CreateText(hdr, 8, { 0.58, 0.64, 0.74, 1 }, "LEFT"); ht:SetPoint("LEFT", 8, 0); ht:SetText("TOP HOURS TO SCAN (SMOOTHED HIT RATE)")
+    p.topHdr = T.CreateText(hdr, 8, { 0.58, 0.64, 0.74, 1 }, "LEFT"); p.topHdr:SetPoint("LEFT", 8, 0); p.topHdr:SetText("TOP HOURS TO SCAN (SMOOTHED HIT RATE)")
+    p.bestDayTxt = T.CreateText(hdr, 8, { 0.30, 0.62, 1.00, 1 }, "RIGHT"); p.bestDayTxt:SetPoint("RIGHT", -8, 0)
     p.topRows = {}
     for i = 1, 3 do
         local r = CreateFrame("Frame", nil, p)
@@ -643,6 +644,36 @@ local function BuildBestTimesView(parent)
     resetBtn:SetScript("OnClick", function(self)
         P.ArmOrRunClear(self, function() C.ClearTimeStats(); Term.RefreshBest() end)
     end)
+
+    p.dayFilter = "all"
+    p.dayBtns = {}
+    local dayDefs = {
+        { 7, "Sat", 28 }, { 6, "Fri", 26 }, { 5, "Thu", 28 }, { 4, "Wed", 30 },
+        { 3, "Tue", 28 }, { 2, "Mon", 30 }, { 1, "Sun", 28 },
+        { "weekend", "End", 28 }, { "weekday", "Wk", 26 }, { "all", "All", 28 },
+    }
+    local prevD = nil
+    for _, dd in ipairs(dayDefs) do
+        local db = T.CreateToggleButton(p, dd[2], dd[3], 20)
+        if not prevD then db:SetPoint("BOTTOMRIGHT", -8, 8)
+        else db:SetPoint("RIGHT", prevD, "LEFT", -2, 0) end
+        db:SetScript("OnClick", function()
+            p.dayFilter = dd[1]
+            Term.RefreshBest()
+        end)
+        db:SetScript("OnEnter", function(self)
+            local ds = self._dayData
+            if not ds then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(ds.name or dd[2], 0.92, 0.95, 1.00)
+            GameTooltip:AddLine(string.format("Hit rate: %.1f%% (%d/%d checks)", (ds.hitRate or 0) * 100, ds.hits or 0, ds.checks or 0), 0.30, 0.78, 0.56)
+            GameTooltip:AddLine(string.format("Buys: %d  ·  Est P&L: %s%s", ds.buys or 0, (ds.estProfit or 0) >= 0 and "+" or "", U.FormatMoneyShort(ds.estProfit or 0)), 0.70, 0.76, 0.86)
+            GameTooltip:Show()
+        end)
+        db:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        p.dayBtns[dd[1]] = db
+        prevD = db
+    end
 
     return p
 end
@@ -1653,8 +1684,20 @@ function Term.RefreshBest()
     local f = mainFrame; if not f or not C.db then return end
     local p = f.bestView
     for k, b in pairs(f.metricBtns) do b:SetActive(f.bestMetric == k) end
-    local info = C.GetBestScanTimes(f.bestMetric)
+    local info = C.GetBestScanTimes(f.bestMetric, p.dayFilter)
     local isP = (info.metric == "profit")
+
+    for k, db in pairs(p.dayBtns or {}) do
+        db:SetActive(info.dayFilter == k)
+        if type(k) == "number" and info.weekdaySummary and info.weekdaySummary[k] then
+            db._dayData = info.weekdaySummary[k]
+            if k == info.currentWeekday and info.dayFilter ~= k then
+                db.label:SetTextColor(0.30, 0.64, 1.00, 1)
+            end
+        else
+            db._dayData = nil
+        end
+    end
 
     p.cards[1].val:SetText(info.bestHour and info.bestHour.range or "--")
     p.cards[1].sub:SetText(info.bestHour and (isP and ("+" .. U.FormatMoneyShort(info.bestHour.estProfit)) or string.format("%.1f%% hit · %d/%d", info.bestHour.hitRate * 100, info.bestHour.hits, info.bestHour.checks)) or "Gathering data")
@@ -1664,8 +1707,20 @@ function Term.RefreshBest()
     p.cards[3].val:SetText(cur.range)
     p.cards[3].sub:SetText(cur.checks >= 10 and ((cur.smoothedRate >= info.priorHitRate and (U.Colors.hit .. "Above avg") or (U.Colors.textDim .. "Below avg")) .. U.Colors.endc .. string.format(" · %.1f%%", cur.hitRate * 100)) or string.format("Warming up (%d/10)", cur.checks))
 
-    p.cTitle:SetText(isP and "24-HOUR EST. PROFIT (LOCAL)" or "24-HOUR HIT RATE (LOCAL)")
+    p.cTitle:SetText((isP and "24-HOUR EST. PROFIT · " or "24-HOUR HIT RATE · ") .. (info.dayShort or "ALL") .. " (LOCAL)")
     p.cov:SetText(string.format("%d checks · %d hits · %d/24 hrs", info.totalChecks, info.totalHits, info.activeHours))
+    if p.topHdr then
+        p.topHdr:SetText("TOP HOURS · " .. (info.dayShort or "ALL") .. (isP and " (EST. PROFIT)" or " (SMOOTHED HIT RATE)"))
+    end
+    if p.bestDayTxt then
+        if info.bestDay then
+            p.bestDayTxt:SetText(isP
+                and string.format("Best Day: %s (+%s)", info.bestDay.short, U.FormatMoneyShort(info.bestDay.estProfit))
+                or string.format("Best Day: %s (%.1f%%)", info.bestDay.short, info.bestDay.hitRate * 100))
+        else
+            p.bestDayTxt:SetText("Best Day: warming up")
+        end
+    end
 
     local maxV = 0
     for h = 0, 23 do

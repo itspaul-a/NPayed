@@ -69,6 +69,7 @@ local DEFAULT_DB = {
     watchlist = {},
     ledger = {},
     hourlyStats = {},   -- [0..23] = { checks, hits, nears, buys, boughtQty, spent, estProfit }
+    weekdayHourlyStats = {}, -- [1..7][0..23] (1=Sun..7=Sat) day-of-week hourly breakdown
     dailyStats = {},    -- ["YYYY-MM-DD"] = { checks, hits, buys, boughtQty, spent, estProfit, posts }
     goldChars = {},     -- ["Realm-Name"] = last known copper
     dailyGold = {},     -- ["YYYY-MM-DD"] = { open, close, high, low, earned, spent }
@@ -132,7 +133,7 @@ function C.ImportFromSweepDB(silent)
     end
 
     local keys = {
-        "watchlist", "ledger", "hourlyStats", "dailyStats",
+        "watchlist", "ledger", "hourlyStats", "weekdayHourlyStats", "dailyStats",
         "goldChars", "dailyGold", "priceCandles",
         "sellStats", "buyStats", "knownItems",
     }
@@ -241,6 +242,27 @@ function C.Init()
                 spent = 0,
                 estProfit = 0,
             }
+        end
+    end
+    if type(C.db.weekdayHourlyStats) ~= "table" then
+        C.db.weekdayHourlyStats = {}
+    end
+    for wd = 1, 7 do
+        if type(C.db.weekdayHourlyStats[wd]) ~= "table" then
+            C.db.weekdayHourlyStats[wd] = {}
+        end
+        for h = 0, 23 do
+            if type(C.db.weekdayHourlyStats[wd][h]) ~= "table" then
+                C.db.weekdayHourlyStats[wd][h] = {
+                    checks = 0,
+                    hits = 0,
+                    nears = 0,
+                    buys = 0,
+                    boughtQty = 0,
+                    spent = 0,
+                    estProfit = 0,
+                }
+            end
         end
     end
 
@@ -670,17 +692,44 @@ function C.EnsureDayBucket(dateKey)
     return b, dk
 end
 
-function C.RecordHourlyCheck(hour, dateKey)
-    local hb = C.EnsureHourBucket(hour)
+function C.EnsureWeekdayHourBucket(wday, hour)
+    if not C.db then return nil end
+    if type(C.db.weekdayHourlyStats) ~= "table" then
+        C.db.weekdayHourlyStats = {}
+    end
+    local wd = math.floor(tonumber(wday) or U.LocalWeekday())
+    if wd < 1 or wd > 7 then wd = ((wd - 1) % 7) + 1 end
+    local dayTbl = C.db.weekdayHourlyStats[wd]
+    if type(dayTbl) ~= "table" then
+        dayTbl = {}
+        C.db.weekdayHourlyStats[wd] = dayTbl
+    end
+    local h = math.floor(tonumber(hour) or U.LocalHour()) % 24
+    local b = dayTbl[h]
+    if type(b) ~= "table" then
+        b = { checks = 0, hits = 0, nears = 0, buys = 0, boughtQty = 0, spent = 0, estProfit = 0 }
+        dayTbl[h] = b
+    end
+    return b, wd, h
+end
+
+function C.RecordHourlyCheck(hour, dateKey, wday)
+    local hb, h = C.EnsureHourBucket(hour)
     if hb then hb.checks = (hb.checks or 0) + 1 end
+    local whb = C.EnsureWeekdayHourBucket(wday, h)
+    if whb then whb.checks = (whb.checks or 0) + 1 end
     local dbk = C.EnsureDayBucket(dateKey)
     if dbk then dbk.checks = (dbk.checks or 0) + 1 end
 end
 
-function C.RecordHourlyEvent(field, hour, dateKey)
-    local hb = C.EnsureHourBucket(hour)
+function C.RecordHourlyEvent(field, hour, dateKey, wday)
+    local hb, h = C.EnsureHourBucket(hour)
     if hb and (field == "hits" or field == "nears") then
         hb[field] = (hb[field] or 0) + 1
+    end
+    if field == "hits" or field == "nears" then
+        local whb = C.EnsureWeekdayHourBucket(wday, h)
+        if whb then whb[field] = (whb[field] or 0) + 1 end
     end
     if field == "hits" then
         local dbk = C.EnsureDayBucket(dateKey)
@@ -688,13 +737,20 @@ function C.RecordHourlyEvent(field, hour, dateKey)
     end
 end
 
-function C.RecordHourlyBuy(qty, spent, estProfit, hour, dateKey)
-    local hb = C.EnsureHourBucket(hour)
+function C.RecordHourlyBuy(qty, spent, estProfit, hour, dateKey, wday)
+    local hb, h = C.EnsureHourBucket(hour)
     if hb then
         hb.buys = (hb.buys or 0) + 1
         hb.boughtQty = (hb.boughtQty or 0) + (qty or 0)
         hb.spent = (hb.spent or 0) + (spent or 0)
         hb.estProfit = (hb.estProfit or 0) + (estProfit or 0)
+    end
+    local whb = C.EnsureWeekdayHourBucket(wday, h)
+    if whb then
+        whb.buys = (whb.buys or 0) + 1
+        whb.boughtQty = (whb.boughtQty or 0) + (qty or 0)
+        whb.spent = (whb.spent or 0) + (spent or 0)
+        whb.estProfit = (whb.estProfit or 0) + (estProfit or 0)
     end
     local dbk = C.EnsureDayBucket(dateKey)
     if dbk then
@@ -715,6 +771,13 @@ function C.ClearTimeStats()
     C.db.hourlyStats = {}
     for h = 0, 23 do
         C.db.hourlyStats[h] = { checks = 0, hits = 0, nears = 0, buys = 0, boughtQty = 0, spent = 0, estProfit = 0 }
+    end
+    C.db.weekdayHourlyStats = {}
+    for wd = 1, 7 do
+        C.db.weekdayHourlyStats[wd] = {}
+        for h = 0, 23 do
+            C.db.weekdayHourlyStats[wd][h] = { checks = 0, hits = 0, nears = 0, buys = 0, boughtQty = 0, spent = 0, estProfit = 0 }
+        end
     end
     C.db.dailyStats = {}
 end
@@ -1808,10 +1871,104 @@ function C.GetDailyProgress(maxDays)
     }
 end
 
-function C.GetBestScanTimes(metric)
+local function BuildFilteredHourBuckets(dayFilter)
+    if not dayFilter or dayFilter == "all" or dayFilter == 0 then
+        return (C.db and C.db.hourlyStats) or {}, "All Days", "ALL"
+    end
+    local wdStats = (C.db and C.db.weekdayHourlyStats) or {}
+    if type(dayFilter) == "number" and dayFilter >= 1 and dayFilter <= 7 then
+        return wdStats[dayFilter] or {}, U.WeekdayName(dayFilter), U.WeekdayShort(dayFilter):upper()
+    end
+    local days, label, shortLabel
+    if dayFilter == "weekday" then
+        days = { 2, 3, 4, 5, 6 }
+        label = "Mon–Fri"
+        shortLabel = "MON–FRI"
+    elseif dayFilter == "weekend" then
+        days = { 1, 7 }
+        label = "Sat–Sun"
+        shortLabel = "SAT–SUN"
+    else
+        return (C.db and C.db.hourlyStats) or {}, "All Days", "ALL"
+    end
+    local agg = {}
+    for h = 0, 23 do
+        local c, ht, nr, by, bq, sp, pf = 0, 0, 0, 0, 0, 0, 0
+        for _, wd in ipairs(days) do
+            local b = wdStats[wd] and wdStats[wd][h]
+            if b then
+                c = c + (b.checks or 0)
+                ht = ht + (b.hits or 0)
+                nr = nr + (b.nears or 0)
+                by = by + (b.buys or 0)
+                bq = bq + (b.boughtQty or 0)
+                sp = sp + (b.spent or 0)
+                pf = pf + (b.estProfit or 0)
+            end
+        end
+        agg[h] = { checks = c, hits = ht, nears = nr, buys = by, boughtQty = bq, spent = sp, estProfit = pf }
+    end
+    return agg, label, shortLabel
+end
+
+function C.GetBestScanTimes(metric, dayFilter)
     metric = metric or "hitRate" -- "hitRate" | "profit"
-    local stats = (C.db and C.db.hourlyStats) or {}
+    dayFilter = dayFilter or "all" -- "all" | "weekday" | "weekend" | 1..7 (1=Sun..7=Sat)
+    local stats, dayLabel, dayShort = BuildFilteredHourBuckets(dayFilter)
+    local wdStats = (C.db and C.db.weekdayHourlyStats) or {}
     local totalChecks, totalHits, totalProfit, totalBuys, activeHours = 0, 0, 0, 0, 0
+
+    -- Per-weekday summary across all 7 days
+    local allWdChecks, allWdHits = 0, 0
+    local weekdaySummary = {}
+    for wd = 1, 7 do
+        local c, ht, by, pf = 0, 0, 0, 0
+        local tbl = wdStats[wd] or {}
+        for h = 0, 23 do
+            local b = tbl[h]
+            if b then
+                c = c + (b.checks or 0)
+                ht = ht + (b.hits or 0)
+                by = by + (b.buys or 0)
+                pf = pf + (b.estProfit or 0)
+            end
+        end
+        allWdChecks = allWdChecks + c
+        allWdHits = allWdHits + ht
+        weekdaySummary[wd] = {
+            wday = wd,
+            short = U.WeekdayShort(wd),
+            name = U.WeekdayName(wd),
+            checks = c,
+            hits = ht,
+            buys = by,
+            estProfit = pf,
+            hitRate = c > 0 and (ht / c) or 0,
+            hasEnough = c >= 10,
+        }
+    end
+    local wdPrior = allWdChecks > 0 and (allWdHits / allWdChecks) or 0.02
+    local bestDay = nil
+    for wd = 1, 7 do
+        local ds = weekdaySummary[wd]
+        ds.smoothedRate = (ds.hits + 10 * wdPrior) / (ds.checks + 10)
+        local eligible = (metric == "profit") and (ds.estProfit > 0 or ds.buys > 0) or (ds.checks > 0 or ds.hits > 0)
+        if eligible then
+            if not bestDay then
+                bestDay = ds
+            elseif metric == "profit" then
+                if ds.estProfit > bestDay.estProfit or (ds.estProfit == bestDay.estProfit and ds.buys > bestDay.buys) then
+                    bestDay = ds
+                end
+            else
+                if ds.hasEnough and not bestDay.hasEnough then
+                    bestDay = ds
+                elseif ds.hasEnough == bestDay.hasEnough and ds.smoothedRate > bestDay.smoothedRate then
+                    bestDay = ds
+                end
+            end
+        end
+    end
 
     for h = 0, 23 do
         local b = stats[h]
@@ -1950,6 +2107,12 @@ function C.GetBestScanTimes(metric)
         topHours = topHours,
         bestHour = bestHour,
         bestWindow = bestWindow,
+        bestDay = bestDay,
+        weekdaySummary = weekdaySummary,
+        dayFilter = dayFilter,
+        dayLabel = dayLabel,
+        dayShort = dayShort,
+        currentWeekday = U.LocalWeekday(),
         currentHour = U.LocalHour(),
         priorHitRate = priorHitRate,
         totalChecks = totalChecks,
