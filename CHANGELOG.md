@@ -1,5 +1,14 @@
 # NPayed Changelog
 
+## 2026-12-30 — README Screenshots
+
+### Added
+- Added three in-game screenshots under `docs/images/`:
+  - `charts-grid.png` (2×2 multi-chart trading terminal)
+  - `history-ledger.png` (execution ledger with `BUY` / `POST` / `SOLD` realized P&L)
+  - `best-times.png` (Best Times analytics with day-of-week filters)
+- Embedded them in `README.md` with a hero banner and Screenshots section.
+
 ## 2026-12-30 — Day-of-Week Support in Best Times
 
 ### Added

@@ -4,6 +4,24 @@
 
 `NPayed` runs independently with its own SavedVariables (`NPayedDB`, `NPayedCharDB`), keybindings (`NPAYED_*`), and slash commands (`/np`, `/npayed`). It supports optional external price hints from **Auctionator** / **TradeSkillMaster** and one-way watchlist/history sync from **Sweep**.
 
+![NPayed 2×2 Multi-Chart Trading Terminal](docs/images/charts-grid.png)
+
+*2×2 live multi-chart terminal mixing **Line + Area** and **OHLC Candlestick** charts with `SMA(5)`, `B`/`S` execution markers, volume bars, `Floor` / `Max` / `Avg Buy` / `Avg Sell` reference tags, watchlist sparklines, `BATCH` toggle, quote panel, and the live **NPayed Tape**.*
+
+---
+
+## Screenshots
+
+### Execution Ledger (`History`)
+Tracks every `BUY`, `POST`, and auto-captured `SOLD` fill with **Estimated P&L**, **Realized P&L**, and one-click **Export CSV**.
+
+![NPayed Execution History Ledger](docs/images/history-ledger.png)
+
+### Best Times to Scan (`Best Times`)
+24-hour local hit-rate and profit bars with empirical-Bayes smoothing, rolling 2-hour window highlights, `Best Day` readout, and day-of-week filter pills (`All` / `Wk` / `End` / `Sun`–`Sat`).
+
+![NPayed Best Times Analytics](docs/images/best-times.png)
+
 ---
 
 ## Features
@@ -141,6 +159,8 @@ NPayed/
 │   ├── Popups.lua      # Item settings, Tools/Safety modal, import/export, pop-outs, buy popup
 │   └── Terminal.lua    # Main 1040×580 terminal window, watchlist, tabs, quote & live tape
 ├── CHANGELOG.md        # Running changelog of updates and verification notes
+├── docs/
+│   └── images/         # README screenshots (charts-grid, history-ledger, best-times)
 └── README.md           # Documentation
 ```
 
